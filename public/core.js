@@ -45,7 +45,7 @@ export function instructions(profile) {
 }
 export function parseProfile(value) {
   if(!value||typeof value.name!=="string"||value.name.length>60||!Number.isInteger(value.words)||value.words<100||!value.metrics||metrics.some(([k])=>typeof value.metrics[k]!=="number"||!Number.isFinite(value.metrics[k])||value.metrics[k]<0))throw Error("Invalid profile.");
-  return {name:value.name,words:value.words,created:typeof value.created==="string"?value.created:"",metrics:Object.fromEntries(metrics.map(([k])=>[k,value.metrics[k]]))};
+  return {name:value.name,words:value.words,created:typeof value.created==="string"?value.created:"",metrics:Object.fromEntries(metrics.map(([k])=>[k,value.metrics[k]])),...(typeof value.preferences==="string"?{preferences:value.preferences.slice(0,1000)}:{}),...(value.demo===true?{demo:true}:{})};
 }
 
 // Only explicit mechanical changes. No generated rewrites.

@@ -1,9 +1,10 @@
 import {analyze,normalize,makeProfile,compare,editingBrief,replaceObservation,parseProfile} from "./core.js";
+import {voiceCard,shareText,drawCard} from "./card.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
 const $=id=>document.getElementById(id);
 const storeKey="unai.v1";
-let saved={profiles:[],token:""},license=null,selected=0,lastDraft=null,loading=false;
+let saved={profiles:[],token:""},license=null,selected=0,lastDraft=null,loading=false,demoSample="",noticeTimer;
 try {const s=JSON.parse(localStorage.getItem(storeKey)||"{}"); saved.token=typeof s.token==="string"?s.token:""; saved.profiles=Array.isArray(s.profiles)?s.profiles.slice(0,10).map(parseProfile):[];} catch {}
 const price={personal:9,professional:29};
 const nowPlan=()=>license&&license.exp>Date.now()?license.plan:"free";
@@ -12,18 +13,42 @@ const canProfile=()=>true;
 const profileLimit=()=>nowPlan()==="professional"?10:nowPlan()==="personal"?3:1;
 const canPro=()=>nowPlan()==="professional";
 const write=()=>{try{localStorage.setItem(storeKey,JSON.stringify(saved));}catch{say("Local storage is unavailable. Changes last only for this session.");}};
-const say=msg=>{$("message").textContent=msg;};
+const say=msg=>{$("message").textContent=msg;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{$("message").textContent="";},5000);};
 function node(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
 function profile(){return canProfile()?saved.profiles[selected]||null:null;}
+function route(){
+  const allowed=["discover","voice","studio","pricing"], requested=location.hash.slice(1);
+  const target=allowed.includes(requested)?requested:profile()?"voice":"discover";
+  document.querySelectorAll("[data-view]").forEach(el=>{el.hidden=el.id!==target;});
+  document.querySelectorAll("[data-route]").forEach(el=>{if(el.dataset.route===target)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});
+  window.scrollTo(0,0);
+}
+function sampleStatus(){
+  const n=analyze($("sample").value).words;$("sampleCount").textContent=n+" / 100 words";
+  $("buildProfile").disabled=n<100;
+}
+function renderCard(){
+  const p=profile();$("voiceEmpty").hidden=!!p;$("voiceResult").hidden=!p;
+  $("saveNotes").disabled=!p;
+  if(!p)return;
+  const card=voiceCard(p,$("includeName").checked);
+  $("cardName").textContent=card.name;$("cardHeadline").textContent=card.headline;
+  $("cardSample").textContent="Based on "+card.sampleSize.toLocaleString("en-US")+" sample words.";
+  $("cardFacts").replaceChildren(...card.facts.map(([label,value])=>{const el=node("div",undefined,"card-fact");el.append(node("span",label),node("strong",value));return el;}));
+}
+function loadPreferences(){ $("voiceNotes").value=profile()?.preferences||"";$("notesStatus").textContent=""; }
+function download(blob,name){const url=URL.createObjectURL(blob),a=node("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+
 function status(){
   $("planStatus").textContent=nowPlan()==="free"?"Free beta":nowPlan()+" · active until "+new Date(license.exp).toLocaleDateString();
-  $("buildProfile").disabled=!canProfile(); $("export").disabled=!profile(); $("importButton").disabled=!canProfile(); $("agent").disabled=false; $("deleteProfile").disabled=!profile();
+  sampleStatus(); $("export").disabled=!profile(); $("importButton").disabled=!canProfile(); $("agent").disabled=false; $("deleteProfile").disabled=!profile();
 }
 function renderProfiles(){
+  $("includeName").checked=false;
   const select=$("profileSelect");select.replaceChildren();
   if(!canProfile()||!saved.profiles.length){const opt=node("option","No profile selected");opt.value="";select.append(opt);select.disabled=true;}
   else {const limit=profileLimit();selected=Math.max(0,Math.min(selected,Math.min(saved.profiles.length,limit)-1));saved.profiles.slice(0,limit).forEach((p,i)=>{const opt=node("option",p.name);opt.value=String(i);select.append(opt);});select.value=String(selected);select.disabled=false;}
-  renderDraft();status();
+  loadPreferences();renderCard();renderDraft();status();
 }
 function renderDraft(){
   const d=analyze($("draft").value);
@@ -64,19 +89,34 @@ $("example").onclick=()=>{$("draft").value="In today's fast-paced world, everyon
 $("clean").onclick=()=>{const draft=$("draft").value;let cleaned=normalize(draft,{dashes:$("dashOption").checked});if(draft===cleaned){say("No selected cleanup changes.");return;}lastDraft=draft;$("draft").value=cleaned;$("undo").disabled=false;renderDraft();say("Cleanup applied. Review punctuation and meaning before publishing.");};
 $("undo").onclick=()=>{if(lastDraft!==null){$("draft").value=lastDraft;lastDraft=null;$("undo").disabled=true;renderDraft();say("Last cleanup undone.");}};
 $("copy").onclick=()=>copyText($("draft").value);
-$("buildProfile").onclick=()=>{try{addProfile(makeProfile($("profileName").value,$("sample").value));$("sample").value="";say("Voice profile created and saved locally.");}catch(e){say(e.message);}};
-$("clearSample").onclick=()=>{$("sample").value="";say("Writing sample cleared.");};
-$("profileSelect").onchange=()=>{selected=Number($("profileSelect").value)||0;renderDraft();};
+$("sample").addEventListener("input",sampleStatus);
+$("buildProfile").onclick=()=>{try{
+  const p=makeProfile($("profileName").value,$("sample").value);
+  if(demoSample&&$("sample").value===demoSample)p.demo=true;
+  if(saved.profiles.length>=profileLimit()){
+    if(saved.profiles.length>profileLimit())throw Error("Multiple profiles are saved; reactivate your membership or export before replacing.");
+    if(!confirm("Replace your current profile? Export it first from My voice if you want to keep it."))return;
+    saved.profiles[selected]=p;write();renderProfiles();
+  }else addProfile(p);
+  $("sample").value="";demoSample="";sampleStatus();location.hash="voice";say("Your Voice Card is ready.");
+}catch(e){say(e.message);}};
+$("includeName").onchange=renderCard;
+$("downloadCard").onclick=()=>{try{if(!profile())return;const canvas=node("canvas");drawCard(canvas,voiceCard(profile(),$("includeName").checked));canvas.toBlob(blob=>{if(blob){download(blob,"unai-voice-card.png");say("Voice Card downloaded.");}else say("Image export unavailable.");},"image/png");}catch(e){say(e.message);}};
+$("shareCard").onclick=()=>{if(profile())copyText(shareText(voiceCard(profile())));};
+$("saveNotes").onclick=()=>{const p=profile();if(!p)return;p.preferences=$("voiceNotes").value.trim().slice(0,1000);write();$("notesStatus").textContent="Saved on this device";say("Writing preferences saved.");};
+
+$("clearSample").onclick=()=>{$("sample").value="";demoSample="";sampleStatus();say("Writing sample cleared.");};
+$("profileSelect").onchange=()=>{selected=Number($("profileSelect").value)||0;$("includeName").checked=false;loadPreferences();renderCard();renderDraft();};
 $("deleteProfile").onclick=()=>{if(profile()&&confirm("Delete this local profile?")){saved.profiles.splice(selected,1);selected=0;write();renderProfiles();say("Profile deleted.");}};
 $("export").onclick=()=>{const p=profile();if(!p)return;const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:"application/json"}));const a=node("a");a.href=url;a.download="unai-voice-profile.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say("Profile export created.");};
 $("importButton").onclick=()=>{if(canProfile())$("importFile").click();};
 $("importFile").onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>100000)throw Error("Profile file is too large.");addProfile(parseProfile(JSON.parse(await f.text())));say("Profile imported.");}catch(err){say(err.message);}finally{e.target.value="";}};
-$("agent").onclick=()=>copyText(editingBrief(profile(),$("writingContext").value,$("voiceNotes").value));
-$("sampleExample").onclick=()=>{$("profileName").value="Demo voice";$("sample").value="I keep a notebook beside my desk. Most days, I write one idea before I open my inbox. It helps me make a little room for thinking before the day gets crowded. I do not always have a finished answer, and that is fine. I prefer a useful question to a polished claim. When I share what I learned, I try to give a concrete example. Last week I changed the way I organize my notes. Instead of making more folders, I started writing a short summary at the end of each day. The difference was small, but I could find things faster. I want my writing to have that same quality. Simple, specific, and easy to return to.";say("Demo sample loaded. Replace it with your own writing to build your personal voice.");};
+$("agent").onclick=()=>{const base=editingBrief(profile(),$("writingContext").value,profile()?.preferences||"");const draft=$("includeDraft").checked?$("draft").value:"";copyText(draft?base+"\n\nMy draft:\n"+draft:base);};
+$("sampleExample").onclick=()=>{$("profileName").value="Demo voice";$("sample").value="I keep a notebook beside my desk. Most days, I write one idea before I open my inbox. It helps me make a little room for thinking before the day gets crowded. I do not always have a finished answer, and that is fine. I prefer a useful question to a polished claim. When I share what I learned, I try to give a concrete example. Last week I changed the way I organize my notes. Instead of making more folders, I started writing a short summary at the end of each day. The difference was small, but I could find things faster. I want my writing to have that same quality. Simple, specific, and easy to return to.";demoSample=$("sample").value;sampleStatus();say("Demo sample loaded. Replace it with your own writing to build your personal voice.");};
 $("downloadDraft").onclick=()=>{const a=node("a");const url=URL.createObjectURL(new Blob([$("draft").value],{type:"text/plain;charset=utf-8"}));a.href=url;a.download="unai-draft.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say("Draft exported.");};
 $("activateForm").onsubmit=async e=>{e.preventDefault();if(loading)return;loading=true;try{const token=$("licenseToken").value.trim();const verified=await verifyLicense(token,config.publicKey);if(!verified){say("Activation code is invalid, expired or not configured. No access was granted.");return;}license=verified;saved.token=token;$("licenseToken").value="";write();renderProfiles();say("Membership activated.");}finally{loading=false;}};
 $("forgetLicense").onclick=()=>{saved.token="";license=null;write();renderProfiles();say("Local activation removed. Reuse your valid code to reactivate.");};
-$("reset").onclick=()=>{if(confirm("Clear this device's saved profiles, activation, and current drafts?")){saved={profiles:[],token:""};license=null;selected=0;lastDraft=null;$("draft").value="";$("sample").value="";$("voiceNotes").value="";$("licenseToken").value="";$("undo").disabled=true;try{localStorage.removeItem(storeKey);localStorage.removeItem("unai.invoice.personal");localStorage.removeItem("unai.invoice.professional");}catch{}renderProfiles();say("Local app data cleared.");}};
+$("reset").onclick=()=>{if(confirm("Clear this device's saved profiles, activation, and current drafts?")){saved={profiles:[],token:""};license=null;selected=0;lastDraft=null;$("draft").value="";$("sample").value="";$("voiceNotes").value="";$("licenseToken").value="";$("undo").disabled=true;try{localStorage.removeItem(storeKey);localStorage.removeItem("unai.invoice.personal");localStorage.removeItem("unai.invoice.professional");}catch{}renderProfiles();location.hash="discover";say("Local app data cleared.");}};
 async function paymentApi(endpoint,data){
  const r=await fetch("/api/"+endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
  const result=await r.json();if(!r.ok)throw Error(result.error||"Checkout unavailable.");return result;
@@ -134,5 +174,5 @@ function checkout(plan){
 }
 document.querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>checkout(b.dataset.plan));
 $("close").onclick=()=>$("checkout").close();
-license=await verifyLicense(saved.token,config.publicKey);renderProfiles();
+license=await verifyLicense(saved.token,config.publicKey);renderProfiles();route();window.addEventListener("hashchange",route);
 setInterval(()=>{if(license&&license.exp<=Date.now()){license=null;renderProfiles();say("Membership expired. Your free profile remains available; additional paid profiles are paused.");}},30000);
