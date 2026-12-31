@@ -1,10 +1,13 @@
 import {analyze,normalize,makeProfile,compare,editingBrief,replaceObservation,parseProfile} from "./core.js";
+import {revisionSummary,memoryFromRevision,memoryBrief,parseDraftRecord} from "./revision.js";
 import {voiceCard,shareText,drawCard} from "./card.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
 const $=id=>document.getElementById(id);
 const storeKey="unai.v1";
-let saved={profiles:[],token:""},license=null,selected=0,lastDraft=null,loading=false,demoSample="",noticeTimer;
+let saved={profiles:[],token:""},license=null,selected=0,lastDraft=null,loading=false,demoSample="",noticeTimer,baseline="",drafts=[],openedDraft=null;
+const libraryKey="unai.library.v1";
+try{const list=JSON.parse(localStorage.getItem(libraryKey)||"[]");if(Array.isArray(list))drafts=list.slice(0,20).map(parseDraftRecord);}catch{}
 try {const s=JSON.parse(localStorage.getItem(storeKey)||"{}"); saved.token=typeof s.token==="string"?s.token:""; saved.profiles=Array.isArray(s.profiles)?s.profiles.slice(0,10).map(parseProfile):[];} catch {}
 const price={personal:9,professional:29};
 const nowPlan=()=>license&&license.exp>Date.now()?license.plan:"free";
@@ -17,11 +20,11 @@ const say=msg=>{$("message").textContent=msg;clearTimeout(noticeTimer);noticeTim
 function node(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
 function profile(){return canProfile()?saved.profiles[selected]||null:null;}
 function route(){
-  const allowed=["discover","voice","studio","pricing"], requested=location.hash.slice(1);
+  const allowed=["discover","voice","studio","library","pricing"], requested=location.hash.slice(1);
   const target=allowed.includes(requested)?requested:profile()?"voice":"discover";
   document.querySelectorAll("[data-view]").forEach(el=>{el.hidden=el.id!==target;});
   document.querySelectorAll("[data-route]").forEach(el=>{if(el.dataset.route===target)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});
-  window.scrollTo(0,0);
+  requestAnimationFrame(()=>window.scrollTo(0,0));
 }
 function sampleStatus(){
   const n=analyze($("sample").value).words;$("sampleCount").textContent=n+" / 100 words";
@@ -36,7 +39,48 @@ function renderCard(){
   $("cardSample").textContent="Based on "+card.sampleSize.toLocaleString("en-US")+" sample words.";
   $("cardFacts").replaceChildren(...card.facts.map(([label,value])=>{const el=node("div",undefined,"card-fact");el.append(node("span",label),node("strong",value));return el;}));
 }
-function loadPreferences(){ $("voiceNotes").value=profile()?.preferences||"";$("notesStatus").textContent=""; }
+function loadPreferences(){ $("voiceNotes").value=profile()?.preferences||"";$("notesStatus").textContent="";renderMemory(); }
+function renderMemory(){
+  const target=$("memoryList");target.replaceChildren();const p=profile(),mem=p?.memory||[];
+  if(!mem.length){target.append(node("p","No approved revision notes yet.","muted small"));return;}
+  mem.forEach((m,index)=>{
+    const row=node("div",undefined,"memory-entry"),body=node("div");
+    body.append(node("strong",m.context+" · "+m.words+" words"),node("p",m.note,"small muted"));
+    const remove=node("button","Remove","text-btn");remove.onclick=()=>{p.memory.splice(index,1);write();renderMemory();say("Revision note removed.");};row.append(body,remove);target.append(row);
+  });
+}
+function renderRevision(){
+  const target=$("revisionStats"),current=$("draft").value,ready=!!baseline.trim()&&!!current.trim();
+  $("revisionResult").hidden=!ready;$("clearBaseline").disabled=!baseline;
+  $("baselineState").textContent=baseline?"Starting draft captured in this session.":"No starting draft captured.";
+  $("baselineText").textContent=baseline;
+  $("rememberRevision").disabled=!profile()||!ready||baseline===current;
+  target.replaceChildren();
+  if(!ready)return;
+  try{
+    const summary=revisionSummary(baseline,current,profile());
+    const row=(values,kind="")=>{const el=node("div",undefined,"revision-row "+kind);el.append(...values.map(v=>node("span",v)));target.append(el);};
+    row(["Metric","Original","Current","My voice"],"head");
+    row(["Words",String(summary.beforeWords),String(summary.afterWords),"—"]);
+    row(["Observations",String(summary.beforeObservations),String(summary.afterObservations),"—"]);
+    summary.metrics.forEach(m=>row([m.label,m.before.toFixed(1),m.after.toFixed(1),m.baseline===null?"—":m.baseline.toFixed(1)]));
+  }catch(e){target.append(node("p",e.message,"small muted"));}
+}
+function persistLibrary(next){
+  try{localStorage.setItem(libraryKey,JSON.stringify(next));drafts=next;renderLibrary();return true;}catch{say("Local storage is unavailable or full. Download your draft instead.");return false;}
+}
+function renderLibrary(){
+  const target=$("libraryList");target.replaceChildren();
+  if(!drafts.length){target.append(node("p","No drafts saved yet.","empty"));return;}
+  drafts.forEach(d=>{
+    const row=node("div",undefined,"library-entry"),body=node("div");
+    body.append(node("strong",d.title),node("p",new Date(d.updated).toLocaleString(),"small muted"),node("p",d.text.slice(0,90)+(d.text.length>90?"…":""),"small"));
+    const actions=node("div",undefined,"actions"),open=node("button","Open","outline"),del=node("button","Delete","text-btn");
+    open.onclick=()=>{if($("draft").value&&$("draft").value!==d.text&&!confirm("Replace the current unsaved draft?"))return;openedDraft=d.id;$("draft").value=d.text;baseline="";lastDraft=null;$("undo").disabled=true;$("feedbackNote").value="";renderDraft();location.hash="studio";};
+    del.onclick=()=>{if(confirm("Delete this saved draft from your device?")&&persistLibrary(drafts.filter(x=>x.id!==d.id))){if(openedDraft===d.id)openedDraft=null;say("Draft deleted.");}};
+    actions.append(open,del);row.append(body,actions);target.append(row);
+  });
+}
 function download(blob,name){const url=URL.createObjectURL(blob),a=node("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 function status(){
@@ -80,12 +124,12 @@ function renderDraft(){
     const head=node("div",undefined,"metric head"); head.append(node("span","Metric"),node("span","Your voice"),node("span","Draft"));target.append(head);
     compare(p,d.profile).forEach(m=>{const row=node("div",undefined,"metric");row.append(node("span",m.label),node("span",m.reference.toFixed(1)),node("span",m.actual.toFixed(1)));target.append(row);});
   }
-  status();
+  renderRevision();status();
 }
 async function copyText(s){try{await navigator.clipboard.writeText(s);say("Copied to clipboard.");}catch{say("Clipboard unavailable. Select the text and copy manually.");}}
 function addProfile(p){if(!canProfile())throw Error("An active membership is required.");if(saved.profiles.length>=profileLimit())throw Error("Profile limit reached. Export a profile before replacing it.");saved.profiles.push(p);selected=saved.profiles.length-1;write();renderProfiles();}
 $("draft").addEventListener("input",()=>{lastDraft=null;$("undo").disabled=true;renderDraft();});
-$("example").onclick=()=>{$("draft").value="In today's fast-paced world, everyone wants to write better — and it's worth noting that your voice matters. I really like writing that sounds like a real conversation. For me, a sentence should do one job. Sometimes an em dash helps — but only if it feels right.  Let's keep it simple.";lastDraft=null;$("undo").disabled=true;renderDraft();say("Example loaded. Try a draft of your own.");};
+$("example").onclick=()=>{openedDraft=null;baseline="";$("feedbackNote").value="";$("draft").value="In today's fast-paced world, everyone wants to write better — and it's worth noting that your voice matters. I really like writing that sounds like a real conversation. For me, a sentence should do one job. Sometimes an em dash helps — but only if it feels right.  Let's keep it simple.";lastDraft=null;$("undo").disabled=true;renderDraft();say("Example loaded. Try a draft of your own.");};
 $("clean").onclick=()=>{const draft=$("draft").value;let cleaned=normalize(draft,{dashes:$("dashOption").checked});if(draft===cleaned){say("No selected cleanup changes.");return;}lastDraft=draft;$("draft").value=cleaned;$("undo").disabled=false;renderDraft();say("Cleanup applied. Review punctuation and meaning before publishing.");};
 $("undo").onclick=()=>{if(lastDraft!==null){$("draft").value=lastDraft;lastDraft=null;$("undo").disabled=true;renderDraft();say("Last cleanup undone.");}};
 $("copy").onclick=()=>copyText($("draft").value);
@@ -111,12 +155,18 @@ $("deleteProfile").onclick=()=>{if(profile()&&confirm("Delete this local profile
 $("export").onclick=()=>{const p=profile();if(!p)return;const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:"application/json"}));const a=node("a");a.href=url;a.download="unai-voice-profile.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say("Profile export created.");};
 $("importButton").onclick=()=>{if(canProfile())$("importFile").click();};
 $("importFile").onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>100000)throw Error("Profile file is too large.");addProfile(parseProfile(JSON.parse(await f.text())));say("Profile imported.");}catch(err){say(err.message);}finally{e.target.value="";}};
-$("agent").onclick=()=>{const base=editingBrief(profile(),$("writingContext").value,profile()?.preferences||"");const draft=$("includeDraft").checked?$("draft").value:"";copyText(draft?base+"\n\nMy draft:\n"+draft:base);};
+$("agent").onclick=()=>{const context=$("writingContext").value;const base=[editingBrief(profile(),context,profile()?.preferences||""),memoryBrief(profile(),context)].filter(Boolean).join("\n\n");const draft=$("includeDraft").checked?$("draft").value:"";copyText(draft?base+"\n\nMy draft:\n"+draft:base);};
 $("sampleExample").onclick=()=>{$("profileName").value="Demo voice";$("sample").value="I keep a notebook beside my desk. Most days, I write one idea before I open my inbox. It helps me make a little room for thinking before the day gets crowded. I do not always have a finished answer, and that is fine. I prefer a useful question to a polished claim. When I share what I learned, I try to give a concrete example. Last week I changed the way I organize my notes. Instead of making more folders, I started writing a short summary at the end of each day. The difference was small, but I could find things faster. I want my writing to have that same quality. Simple, specific, and easy to return to.";demoSample=$("sample").value;sampleStatus();say("Demo sample loaded. Replace it with your own writing to build your personal voice.");};
 $("downloadDraft").onclick=()=>{const a=node("a");const url=URL.createObjectURL(new Blob([$("draft").value],{type:"text/plain;charset=utf-8"}));a.href=url;a.download="unai-draft.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say("Draft exported.");};
+$("setBaseline").onclick=()=>{if(!analyze($("draft").value).words){say("Paste your starting draft first.");return;}baseline=$("draft").value;$("feedbackNote").value="";renderRevision();say("Starting draft captured. Edit or paste a revised version.");};
+$("clearBaseline").onclick=()=>{baseline="";$("feedbackNote").value="";renderRevision();say("Starting draft cleared.");};
+$("rememberRevision").onclick=()=>{try{const p=profile();if(!p)throw Error("Create your voice profile first.");const m=memoryFromRevision(baseline,$("draft").value,$("writingContext").value,$("feedbackNote").value);p.memory=[...(p.memory||[]),m].slice(-8);write();renderMemory();$("feedbackNote").value="";say("Approved revision note saved in your voice profile.");}catch(e){say(e.message);}};
+$("saveDraft").onclick=()=>{if(!$("draft").value.trim()){say("Write a draft first.");return;}const existing=drafts.find(d=>d.id===openedDraft);$("draftTitle").value=existing?.title||"";$("saveDialog").showModal();};
+$("closeSave").onclick=()=>$("saveDialog").close();
+$("confirmSave").onclick=()=>{try{const existing=drafts.find(d=>d.id===openedDraft);if(!existing&&drafts.length>=20){say("Local library is full. Delete or download an existing draft.");return;}const entry=parseDraftRecord({id:existing?.id||crypto.randomUUID(),title:$("draftTitle").value,text:$("draft").value,updated:new Date().toISOString()});if(persistLibrary([entry,...drafts.filter(d=>d.id!==entry.id)])){openedDraft=entry.id;$("saveDialog").close();say("Draft saved on this browser.");}}catch(e){say(e.message);}};
 $("activateForm").onsubmit=async e=>{e.preventDefault();if(loading)return;loading=true;try{const token=$("licenseToken").value.trim();const verified=await verifyLicense(token,config.publicKey);if(!verified){say("Activation code is invalid, expired or not configured. No access was granted.");return;}license=verified;saved.token=token;$("licenseToken").value="";write();renderProfiles();say("Membership activated.");}finally{loading=false;}};
 $("forgetLicense").onclick=()=>{saved.token="";license=null;write();renderProfiles();say("Local activation removed. Reuse your valid code to reactivate.");};
-$("reset").onclick=()=>{if(confirm("Clear this device's saved profiles, activation, and current drafts?")){saved={profiles:[],token:""};license=null;selected=0;lastDraft=null;$("draft").value="";$("sample").value="";$("voiceNotes").value="";$("licenseToken").value="";$("undo").disabled=true;try{localStorage.removeItem(storeKey);localStorage.removeItem("unai.invoice.personal");localStorage.removeItem("unai.invoice.professional");}catch{}renderProfiles();location.hash="discover";say("Local app data cleared.");}};
+$("reset").onclick=()=>{if(confirm("Clear this device's saved profiles, activation, and current drafts?")){saved={profiles:[],token:""};license=null;selected=0;lastDraft=null;baseline="";openedDraft=null;drafts=[];$("feedbackNote").value="";$("draft").value="";$("sample").value="";$("voiceNotes").value="";$("licenseToken").value="";$("undo").disabled=true;try{localStorage.removeItem(storeKey);localStorage.removeItem(libraryKey);localStorage.removeItem("unai.invoice.personal");localStorage.removeItem("unai.invoice.professional");}catch{}renderProfiles();renderLibrary();location.hash="discover";say("Local app data cleared.");}};
 async function paymentApi(endpoint,data){
  const r=await fetch("/api/"+endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
  const result=await r.json();if(!r.ok)throw Error(result.error||"Checkout unavailable.");return result;
@@ -174,5 +224,5 @@ function checkout(plan){
 }
 document.querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>checkout(b.dataset.plan));
 $("close").onclick=()=>$("checkout").close();
-license=await verifyLicense(saved.token,config.publicKey);renderProfiles();route();window.addEventListener("hashchange",route);
+license=await verifyLicense(saved.token,config.publicKey);renderProfiles();renderLibrary();route();window.addEventListener("hashchange",route);
 setInterval(()=>{if(license&&license.exp<=Date.now()){license=null;renderProfiles();say("Membership expired. Your free profile remains available; additional paid profiles are paused.");}},30000);

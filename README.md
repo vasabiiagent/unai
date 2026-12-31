@@ -4,7 +4,7 @@
 
 [Try the free beta](https://unai.mehrad-connect.workers.dev/) · MIT · No account or API key.
 
-UNAI offers a three-view, account-free experience: Discover → My voice → Write. Build a profile from at least 100 words, download a PNG Voice Card, save explicit preferences locally, then compare and review drafts. Card exports exclude raw samples and preferences; profile names are opt-in.
+UNAI offers a account-free experience: Discover → My voice → Write → Library. Build a profile from at least 100 words, download a PNG Voice Card, save explicit preferences locally, then compare and review drafts. Card exports exclude raw samples and preferences; profile names are opt-in.
 
 UNAI describes observable writing patterns and lets writers compare drafts with statistics extracted from their own samples. It deliberately does not claim to detect AI-generated writing, bypass detectors, or perform a generative rewrite.
 
@@ -17,7 +17,7 @@ npm run dev
 # Open http://localhost:8787
 ```
 
-Open the free studio, paste a draft, locate style observations and apply individual optional fixes (with Undo). Build one voice profile from at least 100 words of your writing, compare a new draft with six descriptive metrics, then copy a context-aware editing brief to your preferred AI tool. Import/export the profile or download the draft as text. No raw writing sample is included in the brief. No drafts or samples are sent to a server. Explicitly saved editing preferences are stored with the profile, can be removed, and are included in profile JSON and the editing brief, never in the public card. Profiles and a membership activation code are stored in the browser's local storage; draft and sample text only live in memory. Clear local app data when sharing a computer.
+Open the free studio, paste a draft, locate style observations and apply individual optional fixes (with Undo). Build one voice profile from at least 100 words of your writing, compare a new draft with six descriptive metrics, then copy a context-aware editing brief to your preferred AI tool. Import/export the profile or download the draft as text. No raw writing sample is included in the brief. No drafts or samples are sent to a server. Draft text is saved locally only when you use Save locally; the original draft captured for before/after comparison stays in session memory only. Approved revision feedback saves a short user-written note and summary statistics in the profile, never raw draft text. Explicitly saved editing preferences are stored with the profile, can be removed, and are included in profile JSON and the editing brief, never in the public card. Profiles and a membership activation code are stored in the browser's local storage; draft and sample text only live in memory. Clear local app data when sharing a computer.
 
 ## Free beta and planned memberships
 
