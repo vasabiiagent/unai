@@ -1,0 +1,11 @@
+{
+  "name": "unai",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-30",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "keep_vars": true
+}

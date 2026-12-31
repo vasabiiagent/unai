@@ -78,3 +78,7 @@ An alternative to the manual email process is included as a **staging implementa
 - Current safeguards are intentionally conservative: maximum 99,999 invoices over the database lifetime, five invoice creations per IP per hour, without automatic refund/revocation. Add platform-level rate limiting, verification-request throttling, operational monitoring and support tooling before high-volume use. Cloudflare and TronGrid free quotas are limited; payment network fees remain payable by the sender.
 
 Official technical references: https://developers.tron.network/reference/gettransactioninfobyid-1 ; https://developers.tron.network/docs/event ; https://tether.to/en/supported-protocols/ ; https://developers.cloudflare.com/d1/platform/pricing/ .
+
+## Cloudflare Workers alternative
+
+The repository also supports Cloudflare Workers with Static Assets using the included `wrangler.jsonc` and `worker.mjs` adapter. Select this repository in Workers Builds, leave the build command empty, and use `npx wrangler deploy`. Static files are served directly and the payment API uses the same fail-closed handler. For automatic checkout, provision D1 and configure its binding and the payment variables/secrets in the Worker deployment; the same staging verification and approval requirements apply. The included config does not enable payments.
