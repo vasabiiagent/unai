@@ -1,6 +1,8 @@
 # UNAI.
 
-**Sound like yourself.** A local-first, open-source writing style studio.
+**Sound like yourself.** A local-first, open-source writing identity studio.
+
+[Try the free beta](https://unai.mehrad-connect.workers.dev/) · MIT · No account or API key.
 
 UNAI describes observable writing patterns and lets writers compare drafts with statistics extracted from their own samples. It deliberately does not claim to detect AI-generated writing, bypass detectors, or perform a generative rewrite.
 
@@ -13,15 +15,15 @@ npm run dev
 # Open http://localhost:8787
 ```
 
-Open the free studio, paste a draft, inspect suggestions, and apply optional cleanup. No drafts or samples are sent to a server. Profiles and a membership activation code are stored in the browser's local storage; draft and sample text only live in memory. Clear local app data when sharing a computer.
+Open the free studio, paste a draft, locate style observations and apply individual optional fixes (with Undo). Build one voice profile from at least 100 words of your writing, compare a new draft with six descriptive metrics, then copy a context-aware editing brief to your preferred AI tool. Import/export the profile or download the draft as text. No raw writing sample is included in the brief. No drafts or samples are sent to a server. Profiles and a membership activation code are stored in the browser's local storage; draft and sample text only live in memory. Clear local app data when sharing a computer.
 
-## Official membership
+## Free beta and planned memberships
 
 | Free | Personal — $9/month | Professional — $29/month |
 |---|---|---|
-| Style observations, cleanup, copy | One persistent voice profile, comparison, import/export | Up to 10 profiles and portable agent-writing guidance |
+| Style review, optional fixes, one saved profile, comparison, portable brief, import/export | Up to 3 profiles | Up to 10 profiles |
 
-Payment is **USDT on TRON (TRC20)**, manually renewed every 30 days. No automatic charge. Checkout is disabled by default until the operator configures a real receiving address, contact and public verification key.
+Payment is **USDT on TRON (TRC20)**, manually renewed every 30 days. No automatic charge. Checkout is closed during the free beta in both the official UI and server configuration. No real payment has yet been validated.
 
 The entire code is MIT. License checks protect the maintained official UI from accidental unauthorized activation; they are not DRM and can be altered by anyone running a fork. The payment supports maintained releases and operator-provided support. Do not promise features beyond this release.
 
@@ -67,12 +69,12 @@ MIT for UNAI source. The offline QR encoder in scripts/vendor retains its upstre
 
 ## Optional automatic checkout (Cloudflare Pages Functions + D1)
 
-An alternative to the manual email process is included as a **staging implementation**. It does not activate in the default configuration, and it has not been tested against live chain data or a live Cloudflare deployment.
+An alternative to the manual email process is included as a **staging implementation**. It is disabled during the beta. A read-only live preflight successfully checked the D1 schema, a solidified TRON block, wallet address and signing key. An actual payment and activation on mainnet remain untested.
 
 - Run `npm run setup -- YOUR_PUBLIC_TRC20_ADDRESS YOUR_PAYMENT_SUPPORT_EMAIL --automatic` on your own secure machine.
 - Create a separate Cloudflare Pages project from the GitHub repository, with the build output set to `public`. Create a D1 database and run `schema.sql` once. Bind it as `DB`. Copy the example Wrangler config if you use Wrangler, and replace its D1 database ID and address; keep payments off.
 - In the same HTTPS Pages environment, configure vars `TRON_ADDRESS` (the same address as the frontend), `PAYMENTS_ENABLED=false`, and secrets `TRONGRID_API_KEY`, `RATE_SECRET` (random unrelated secret), and `UNAI_SIGNING_KEY` (contents of the generated PKCS#8 private PEM, never commit it). Verify that the server key corresponds to the published public key.
-- Test and audit on a separate environment. Confirm official USDT contract, genuine network, recipient, exact invoice amount, solidified successful receipt, block timestamp, invoice claim token, duplicate transaction rejection, recovery, rate limiting, secret handling, and realistic abuse cases. Enable `PAYMENTS_ENABLED=true` only after a controlled end-to-end payment test, explicit operator approval, published terms and refund/late-payment process.
+- Test and audit on a separate environment. Confirm official USDT contract, genuine network, recipient, exact invoice amount, solidified successful receipt, block timestamp, invoice claim token, duplicate transaction rejection, recovery, rate limiting, secret handling, and realistic abuse cases. Enable `PAYMENTS_ENABLED=true` and remove the public-beta checkout guard in `public/app.js` only after a controlled end-to-end payment test, explicit operator approval, published terms and refund/late-payment process.
 - Each invoice has a unique six-decimal discount of less than 0.1 USDT from its list price. This permits matching an invoice to a fixed receiving wallet without trusting a public TXID alone. It requires the purchaser's explicit approval: the wallet must send the exact shown six-decimal amount. The operator should not silently change the plan price or require extra payment for a rounded transfer. Invoice token is a bearer secret; retain it privately for recovery. No wallet keys are ever requested.
 - The verifier queries a **solidified** receipt and checks the genuine TRC20 Transfer log for the exact amount, recipient and timestamp. The D1 uniqueness constraint prevents a transaction from granting more than one subscription. An invoice is valid for one hour; a delayed verification is allowed if the transfer happened within its window. Renewals create new invoices. A new paid code starts a new 30-day period (wait until your prior period ends).
 - Current safeguards are intentionally conservative: maximum 99,999 invoices over the database lifetime, five invoice creations per IP per hour, without automatic refund/revocation. Add platform-level rate limiting, verification-request throttling, operational monitoring and support tooling before high-volume use. Cloudflare and TronGrid free quotas are limited; payment network fees remain payable by the sender.

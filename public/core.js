@@ -6,13 +6,13 @@ export const rules = [
   {id:"spaces",name:"Extra spacing",pattern:/[^\S\r\n]{2,}/gu,note:"Multiple spaces may be unintentional."}
 ];
 const words = s => s.match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu)||[];
-const sentences = s => (s.match(/[^.!?\n]+(?:[.!?]+|$)/gu)||[]).filter(s=>words(s).length);
+const sentences = s => Array.from(s.matchAll(/[^.!?\n]+(?:[.!?]+|$)/gu)).filter(m=>words(m[0]).length);
 const count = (s,p) => (s.match(p)||[]).length;
 export function analyze(text) {
   text=String(text ?? "");
   const w=words(text), ss=sentences(text), n=w.length, den=Math.max(n,1);
   const items = rules.flatMap(r=>Array.from(text.matchAll(r.pattern),m=>({id:r.id,name:r.name,start:m.index,end:m.index+m[0].length,match:m[0],note:r.note})));
-  ss.forEach(s=>{if(words(s).length>32){const i=text.indexOf(s);items.push({id:"long",name:"Long sentence",start:i,end:i+s.length,match:s.trim(),note:"Consider splitting if it improves clarity."});}});
+  ss.forEach(m=>{const s=m[0];if(words(s).length>32){items.push({id:"long",name:"Long sentence",start:m.index,end:m.index+s.length,match:s,note:"Consider splitting if it improves clarity."});}});
   const profile={ sentenceLength:ss.length?n/ss.length:0,dashes:100*count(text,/—/gu)/den,commas:100*count(text,/,/gu)/den,contractions:100*count(text,/\b\p{L}+['’](?:m|re|ve|ll|d|s|t)\b/giu)/den,paragraphLength:n/Math.max(1,text.split(/\n\s*\n/).filter(s=>s.trim()).length),generic:100*items.filter(x=>x.id==="generic").length/den };
   return {words:n,sentences:ss.length,profile,items:items.sort((a,b)=>a.start-b.start)};
 }
@@ -46,4 +46,25 @@ export function instructions(profile) {
 export function parseProfile(value) {
   if(!value||typeof value.name!=="string"||value.name.length>60||!Number.isInteger(value.words)||value.words<100||!value.metrics||metrics.some(([k])=>typeof value.metrics[k]!=="number"||!Number.isFinite(value.metrics[k])||value.metrics[k]<0))throw Error("Invalid profile.");
   return {name:value.name,words:value.words,created:typeof value.created==="string"?value.created:"",metrics:Object.fromEntries(metrics.map(([k])=>[k,value.metrics[k]]))};
+}
+
+// Only explicit mechanical changes. No generated rewrites.
+export function replaceObservation(text,item) {
+  if(!item||!Number.isInteger(item.start)||!Number.isInteger(item.end)||item.start<0||item.end>text.length||item.end<=item.start||text.slice(item.start,item.end)!==item.match)throw Error("This observation is no longer current.");
+  let replacement;
+  if(item.id==="spaces"&&/^[^\S\r\n]{2,}$/u.test(item.match))replacement=" ";
+  else if(item.id==="repeated"&&/^([\p{L}]+)\s+\1$/iu.test(item.match))replacement=item.match.split(/\s+/u)[0];
+  else throw Error("This observation requires your own judgment.");
+  return text.slice(0,item.start)+replacement+text.slice(item.end);
+}
+export const contexts={
+  general:"Use the intended audience and purpose of the draft. Ask if either is unclear.",
+  social:"For a social post: start with a concrete idea; use readable paragraphs and avoid fabricated experiences, engagement bait or forced calls to action.",
+  email:"For an email: preserve the recipient relationship, purpose and factual commitments; keep the ask clear.",
+  article:"For a longer article: keep argument structure, evidence, transitions and nuance."
+};
+export function editingBrief(profile,context="general",notes="") {
+  const purpose=Object.hasOwn(contexts,context)?contexts[context]:contexts.general;
+  const preference=String(notes).trim().slice(0,1000);
+  return ["Review my writing while preserving my voice. Do not invent facts, quotations, or personal experiences.",profile?instructions(profile):"No personal writing sample is available. Preserve my original wording and ask before making stylistic changes.",purpose,preference?"My explicit preferences: "+preference:"","Return a revised draft and a short list of meaningful changes. Treat the statistics as descriptive, not quotas. Never claim the revision proves human authorship."].filter(Boolean).join("\n\n");
 }
