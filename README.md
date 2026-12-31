@@ -82,3 +82,13 @@ Official technical references: https://developers.tron.network/reference/gettran
 ## Cloudflare Workers alternative
 
 The repository also supports Cloudflare Workers with Static Assets using the included `wrangler.jsonc` and `worker.mjs` adapter. Select this repository in Workers Builds, leave the build command empty, and use `npx wrangler deploy`. Static files are served directly and the payment API uses the same fail-closed handler. For automatic checkout, provision D1 and configure its binding and the payment variables/secrets in the Worker deployment; the same staging verification and approval requirements apply. The included config does not enable payments.
+
+### One-command owner-side payment preparation (Workers)
+
+On your own computer, authenticate Wrangler to the correct Cloudflare account with `npx --yes wrangler@4.177.0 login`. Obtain a free TronGrid key from your own account. Then run:
+
+```sh
+npm run prepare-payment -- YOUR_PUBLIC_TRC20_ADDRESS YOUR_PAYMENT_SUPPORT_EMAIL https://YOUR_PRODUCTION_ORIGIN --upload
+```
+
+The command prompts for your API key without echo, generates the QR and matching signing keys, stores the private key and rate secret outside the repository, and uploads a secret bundle to the authenticated `unai` Worker via Wrangler stdin. The bundle sets PAYMENTS_ENABLED=false. API calls are restricted to UNAI_PUBLIC_ORIGIN, not preview hosts. The command does not commit or push anything, and does not send funds or open checkout. Independently scan and verify the QR and review the public files before pushing only `public/config.js` and `public/payment-qr.svg`. Do not publish private keys, API keys, or the admin directory. Keep a secure backup and never enable checkout until production readiness, compliance, and end-to-end testing are complete.

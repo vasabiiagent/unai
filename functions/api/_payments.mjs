@@ -43,9 +43,9 @@ async function tokenFor(row,key){
 }
 export async function handler({request,env},action){
  // Explicit opt-in; no live payment by default. Deploy secrets only after testing.
- if(env.PAYMENTS_ENABLED!=="true"||!env.DB||!env.TRON_ADDRESS||!env.TRONGRID_API_KEY||!env.UNAI_SIGNING_KEY||!env.RATE_SECRET)return json({error:"Checkout is not enabled."},503);
+ if(env.PAYMENTS_ENABLED!=="true"||!env.DB||!env.TRON_ADDRESS||!env.TRONGRID_API_KEY||!env.UNAI_SIGNING_KEY||!env.RATE_SECRET||!env.UNAI_PUBLIC_ORIGIN)return json({error:"Checkout is not enabled."},503);
  if(request.method!=="POST")return json({error:"Method not allowed."},405);
- const origin=request.headers.get("origin");if(origin!==new URL(request.url).origin)return json({error:"Invalid origin."},403);
+ const origin=request.headers.get("origin");if(origin!==env.UNAI_PUBLIC_ORIGIN||new URL(request.url).origin!==env.UNAI_PUBLIC_ORIGIN)return json({error:"Invalid origin."},403);
  if(!request.headers.get("content-type")?.startsWith("application/json"))return json({error:"JSON required."},415);
  try{
   const raw=await request.text();if(raw.length>2048)return json({error:"Request too large."},413);
