@@ -1,2 +1,80 @@
-# unai
-Open-source, local-first writing identity engine. Preserve your unique voice in the age of AI.
+# UNAI.
+
+**Sound like yourself.** A local-first, open-source writing style studio.
+
+UNAI describes observable writing patterns and lets writers compare drafts with statistics extracted from their own samples. It deliberately does not claim to detect AI-generated writing, bypass detectors, or perform a generative rewrite.
+
+## Start in 30 seconds
+
+Requires Python 3 for the included development server (no dependencies, API keys, or model downloads).
+
+```sh
+npm run dev
+# Open http://localhost:8787
+```
+
+Open the free studio, paste a draft, inspect suggestions, and apply optional cleanup. No drafts or samples are sent to a server. Profiles and a membership activation code are stored in the browser's local storage; draft and sample text only live in memory. Clear local app data when sharing a computer.
+
+## Official membership
+
+| Free | Personal — $9/month | Professional — $29/month |
+|---|---|---|
+| Style observations, cleanup, copy | One persistent voice profile, comparison, import/export | Up to 10 profiles and portable agent-writing guidance |
+
+Payment is **USDT on TRON (TRC20)**, manually renewed every 30 days. No automatic charge. Checkout is disabled by default until the operator configures a real receiving address, contact and public verification key.
+
+The entire code is MIT. License checks protect the maintained official UI from accidental unauthorized activation; they are not DRM and can be altered by anyone running a fork. The payment supports maintained releases and operator-provided support. Do not promise features beyond this release.
+
+## Operator: configure before launch
+
+Node.js 20+ (24 recommended); no npm packages needed.
+
+Run this on an operator-controlled machine, not a public CI runner:
+
+```sh
+npm run setup -- YOUR_PUBLIC_TRC20_ADDRESS YOUR_PAYMENT_SUPPORT_EMAIL
+```
+
+This validates the TRON Base58Check address, creates a static address QR and public config, and creates a P-256 signing key in a private directory outside the repository (~/.unai-admin). Keep that key and claims ledger private, securely backed up and under the operator's control. Never commit or share the private key. Scan the generated QR with an independent wallet/reader and compare all characters against the intended receiving address; QR encodes only the address, not the amount or token. Verify payment support email and test the official app through activation before soliciting payments.
+
+1. User sends exactly 9 or 29 genuine USDT using TRC20; network fees are separate.
+2. User submits the TXID by email. A public TXID alone is **not proof** of their ownership. Confirm claimant control/ownership with an appropriate independent method; never request wallet seeds or private keys. Review disputed claims manually.
+3. Independently inspect the confirmed transaction on the chain explorer: recipient, official USDT token contract (verify with the issuer), correct network, correct amount, successful transaction, finality and no prior claim. Do not trust screenshot or pasted text. Never issue for a pending transaction.
+4. Only after these checks, issue a signed code:
+   ```sh
+   npm run issue -- personal ACTUAL_64_CHARACTER_TXID --verified
+   ```
+   Use `professional` for the $29 plan. The admin CLI prevents repeated issuance for the same TXID in its local ledger. One operator process only; protect and back up the ledger. If already issued, retrieve the original code privately. Do not use the CLI as proof of blockchain payment: the operator must verify it.
+5. Email the code to the verified purchaser; they paste it into the official app. The code expires 30 days after issuance. Activation is offline and transferable, so treat codes as confidential. No auto-renewal, account system, online revocation or cross-device synchronization exists. Renewals should be issued when the current paid period ends, or handled with written customer agreement to avoid losing days.
+
+Before accepting money, publish accurate seller/contact information, payment service terms, delivery expectations, legally compliant cancellation/refund policy and privacy notice for the applicable jurisdiction. If configured operator launch checks have not passed, leave checkout disabled.
+
+## Deploy
+
+Public source belongs on GitHub. Do not use GitHub Pages as a commercial payment/SaaS host. Publish the contents of `public/` to a separate static host that permits commercial use (for example Cloudflare Pages, subject to its current terms/free limits). No build commands, server endpoints, external JS, analytics or AI inference are needed. HTTPS required for clipboard and cryptographic activation in a hosted deployment.
+
+## Tests
+
+```sh
+npm test
+```
+
+The test suite checks English heuristics, profile validation, reversible explicit cleanup, signature verification, expiry, tamper resistance, TRON address checks and replay prevention within the operator's ledger. Heuristics are biased toward English; other languages get limited observations. No actual on-chain payment has been tested by these offline tests.
+
+## License
+
+MIT for UNAI source. The offline QR encoder in scripts/vendor retains its upstream notices and license.
+
+## Optional automatic checkout (Cloudflare Pages Functions + D1)
+
+An alternative to the manual email process is included as a **staging implementation**. It does not activate in the default configuration, and it has not been tested against live chain data or a live Cloudflare deployment.
+
+- Run `npm run setup -- YOUR_PUBLIC_TRC20_ADDRESS YOUR_PAYMENT_SUPPORT_EMAIL --automatic` on your own secure machine.
+- Create a separate Cloudflare Pages project from the GitHub repository, with the build output set to `public`. Create a D1 database and run `schema.sql` once. Bind it as `DB`. Copy the example Wrangler config if you use Wrangler, and replace its D1 database ID and address; keep payments off.
+- In the same HTTPS Pages environment, configure vars `TRON_ADDRESS` (the same address as the frontend), `PAYMENTS_ENABLED=false`, and secrets `TRONGRID_API_KEY`, `RATE_SECRET` (random unrelated secret), and `UNAI_SIGNING_KEY` (contents of the generated PKCS#8 private PEM, never commit it). Verify that the server key corresponds to the published public key.
+- Test and audit on a separate environment. Confirm official USDT contract, genuine network, recipient, exact invoice amount, solidified successful receipt, block timestamp, invoice claim token, duplicate transaction rejection, recovery, rate limiting, secret handling, and realistic abuse cases. Enable `PAYMENTS_ENABLED=true` only after a controlled end-to-end payment test, explicit operator approval, published terms and refund/late-payment process.
+- Each invoice has a unique six-decimal discount of less than 0.1 USDT from its list price. This permits matching an invoice to a fixed receiving wallet without trusting a public TXID alone. It requires the purchaser's explicit approval: the wallet must send the exact shown six-decimal amount. The operator should not silently change the plan price or require extra payment for a rounded transfer. Invoice token is a bearer secret; retain it privately for recovery. No wallet keys are ever requested.
+- The verifier queries a **solidified** receipt and checks the genuine TRC20 Transfer log for the exact amount, recipient and timestamp. The D1 uniqueness constraint prevents a transaction from granting more than one subscription. An invoice is valid for one hour; a delayed verification is allowed if the transfer happened within its window. Renewals create new invoices. A new paid code starts a new 30-day period (wait until your prior period ends).
+- Current safeguards are intentionally conservative: maximum 99,999 invoices over the database lifetime, five invoice creations per IP per hour, without automatic refund/revocation. Add platform-level rate limiting, verification-request throttling, operational monitoring and support tooling before high-volume use. Cloudflare and TronGrid free quotas are limited; payment network fees remain payable by the sender.
+
+Official technical references: https://developers.tron.network/reference/gettransactioninfobyid-1 ; https://developers.tron.network/docs/event ; https://tether.to/en/supported-protocols/ ; https://developers.cloudflare.com/d1/platform/pricing/ .

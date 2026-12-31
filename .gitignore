@@ -1,0 +1,9 @@
+node_modules/
+.env*
+*.private.pem
+*.secret.json
+*.ledger.json
+.DS_Store
+.unai-admin/
+.wrangler/
+wrangler.toml

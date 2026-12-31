@@ -1,0 +1,122 @@
+import {analyze,normalize,makeProfile,compare,instructions,parseProfile} from "./core.js";
+import {verifyLicense} from "./license.js";
+import {config} from "./config.js";
+const $=id=>document.getElementById(id);
+const storeKey="unai.v1";
+let saved={profiles:[],token:""},license=null,selected=0,lastDraft=null,loading=false;
+try {const s=JSON.parse(localStorage.getItem(storeKey)||"{}"); saved.token=typeof s.token==="string"?s.token:""; saved.profiles=Array.isArray(s.profiles)?s.profiles.slice(0,10).map(parseProfile):[];} catch {}
+const price={personal:9,professional:29};
+const nowPlan=()=>license&&license.exp>Date.now()?license.plan:"free";
+const canProfile=()=>nowPlan()!=="free";
+const canPro=()=>nowPlan()==="professional";
+const write=()=>{try{localStorage.setItem(storeKey,JSON.stringify(saved));}catch{say("Local storage is unavailable. Changes last only for this session.");}};
+const say=msg=>{$("message").textContent=msg;};
+function node(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
+function profile(){return canProfile()?saved.profiles[selected]||null:null;}
+function status(){
+  $("planStatus").textContent=nowPlan()==="free"?"Free studio":nowPlan()+" · active until "+new Date(license.exp).toLocaleDateString();
+  $("buildProfile").disabled=!canProfile(); $("export").disabled=!profile(); $("importButton").disabled=!canProfile(); $("agent").disabled=!canPro()||!profile(); $("deleteProfile").disabled=!profile();
+}
+function renderProfiles(){
+  const select=$("profileSelect");select.replaceChildren();
+  if(!canProfile()||!saved.profiles.length){const opt=node("option","No profile selected");opt.value="";select.append(opt);select.disabled=true;}
+  else {const limit=canPro()?10:1;selected=Math.max(0,Math.min(selected,Math.min(saved.profiles.length,limit)-1));saved.profiles.slice(0,limit).forEach((p,i)=>{const opt=node("option",p.name);opt.value=String(i);select.append(opt);});select.value=String(selected);select.disabled=false;}
+  renderDraft();status();
+}
+function renderDraft(){
+  const d=analyze($("draft").value);
+  $("counts").textContent=d.words+" words · "+d.sentences+" sentences";
+  $("issueCount").textContent=d.items.length;
+  const container=$("issues");container.replaceChildren();
+  if(!d.words) container.append(node("p","Paste a draft to begin reviewing its style.","empty"));
+  else if(!d.items.length)container.append(node("p","No preset observations. Style is personal, not a pass/fail test.","empty"));
+  else {
+    const groups=new Map();
+    for(const i of d.items){if(!groups.has(i.id))groups.set(i.id,[]);groups.get(i.id).push(i);}
+    for(const arr of groups.values()){const box=node("div",undefined,"issue");box.append(node("b",arr[0].name+" · "+arr.length),node("p",arr[0].note),node("small",arr.slice(0,3).map(i=>'"'+i.match.slice(0,100)+'"').join("  ·  ")));container.append(box);}
+  }
+  const p=profile(), target=$("comparison");
+  target.replaceChildren(); $("profileBadge").textContent=p?p.name:"No profile";
+  if(!p)target.append(node("p",canProfile()?"Add a sample to start comparing.":"Unlock Personal to save your voice profile."));
+  else if(!d.words)target.append(node("p","Type a draft to compare against your profile."));
+  else {
+    const head=node("div",undefined,"metric head"); head.append(node("span","Metric"),node("span","Your voice"),node("span","Draft"));target.append(head);
+    compare(p,d.profile).forEach(m=>{const row=node("div",undefined,"metric");row.append(node("span",m.label),node("span",m.reference.toFixed(1)),node("span",m.actual.toFixed(1)));target.append(row);});
+  }
+  status();
+}
+async function copyText(s){try{await navigator.clipboard.writeText(s);say("Copied to clipboard.");}catch{say("Clipboard unavailable. Select the text and copy manually.");}}
+function addProfile(p){if(!canProfile())throw Error("An active membership is required.");if(saved.profiles.length>=(canPro()?10:1))throw Error("Profile limit reached. Delete an existing profile first.");saved.profiles.push(p);selected=saved.profiles.length-1;write();renderProfiles();}
+$("draft").addEventListener("input",()=>{lastDraft=null;$("undo").disabled=true;renderDraft();});
+$("example").onclick=()=>{$("draft").value="In today's fast-paced world, everyone wants to write better — and it's worth noting that your voice matters. I really like writing that sounds like a real conversation. For me, a sentence should do one job. Sometimes an em dash helps — but only if it feels right.  Let's keep it simple.";lastDraft=null;$("undo").disabled=true;renderDraft();say("Example loaded. Try a draft of your own.");};
+$("clean").onclick=()=>{const draft=$("draft").value;let cleaned=normalize(draft,{dashes:$("dashOption").checked});if(draft===cleaned){say("No selected cleanup changes.");return;}lastDraft=draft;$("draft").value=cleaned;$("undo").disabled=false;renderDraft();say("Cleanup applied. Review punctuation and meaning before publishing.");};
+$("undo").onclick=()=>{if(lastDraft!==null){$("draft").value=lastDraft;lastDraft=null;$("undo").disabled=true;renderDraft();say("Last cleanup undone.");}};
+$("copy").onclick=()=>copyText($("draft").value);
+$("buildProfile").onclick=()=>{try{addProfile(makeProfile($("profileName").value,$("sample").value));$("sample").value="";say("Voice profile created and saved locally.");}catch(e){say(e.message);}};
+$("clearSample").onclick=()=>{$("sample").value="";say("Writing sample cleared.");};
+$("profileSelect").onchange=()=>{selected=Number($("profileSelect").value)||0;renderDraft();};
+$("deleteProfile").onclick=()=>{if(profile()&&confirm("Delete this local profile?")){saved.profiles.splice(selected,1);selected=0;write();renderProfiles();say("Profile deleted.");}};
+$("export").onclick=()=>{const p=profile();if(!p)return;const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:"application/json"}));const a=node("a");a.href=url;a.download="unai-voice-profile.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say("Profile export created.");};
+$("importButton").onclick=()=>{if(canProfile())$("importFile").click();};
+$("importFile").onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>100000)throw Error("Profile file is too large.");addProfile(parseProfile(JSON.parse(await f.text())));say("Profile imported.");}catch(err){say(err.message);}finally{e.target.value="";}};
+$("agent").onclick=()=>{if(canPro()&&profile())copyText(instructions(profile()));};
+$("activateForm").onsubmit=async e=>{e.preventDefault();if(loading)return;loading=true;try{const token=$("licenseToken").value.trim();const verified=await verifyLicense(token,config.publicKey);if(!verified){say("Activation code is invalid, expired or not configured. No access was granted.");return;}license=verified;saved.token=token;$("licenseToken").value="";write();renderProfiles();say("Membership activated.");}finally{loading=false;}};
+$("forgetLicense").onclick=()=>{saved.token="";license=null;write();renderProfiles();say("Local activation removed. Reuse your valid code to reactivate.");};
+$("reset").onclick=()=>{if(confirm("Clear this device's saved profiles, activation, and current drafts?")){saved={profiles:[],token:""};license=null;selected=0;lastDraft=null;$("draft").value="";$("sample").value="";$("licenseToken").value="";$("undo").disabled=true;try{localStorage.removeItem(storeKey);localStorage.removeItem("unai.invoice.personal");localStorage.removeItem("unai.invoice.professional");}catch{}renderProfiles();say("Local app data cleared.");}};
+async function paymentApi(endpoint,data){
+ const r=await fetch("/api/"+endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
+ const result=await r.json();if(!r.ok)throw Error(result.error||"Checkout unavailable.");return result;
+}
+async function automaticCheckout(plan,body){
+ const key="unai.invoice."+plan;
+ let invoice=null;
+ try{invoice=JSON.parse(localStorage.getItem(key)||"null");}catch{}
+ const clear=()=>{try{localStorage.removeItem(key);}catch{}};
+ const show=()=>{
+  body.replaceChildren();
+  const amount=invoice.amount,until=new Date(invoice.expires).toLocaleString();
+  const closed=invoice.paid||invoice.expires<=Date.now();
+  if(closed)body.append(node("p",invoice.paid?"Invoice already paid. Verify using the original transaction ID to recover your activation. Do not pay again.":"Invoice expired. Do not send funds. If you already paid before the deadline, use the transaction ID below to recover your activation.","warning"));
+  else{
+   body.append(node("p","30 days of access. Your exact invoice amount is "+amount+" USDT (a small invoice-specific discount from the advertised monthly price). Send only genuine TRC20 USDT before "+until+"."));
+   const image=node("img",undefined,"qr");image.src=config.qr;image.alt="TRON receiving address";body.append(image,node("code",config.wallet,"address"));
+   const c=node("button","Copy address","outline full");c.onclick=async()=>{try{await navigator.clipboard.writeText(config.wallet);c.textContent="Copied";}catch{c.textContent="Copy address manually";}};
+   body.append(c,node("p","QR contains address only. Enter the exact six-decimal invoice amount in your wallet; network fees are separate. Do not round or reuse an old invoice. Keep your recovery details private.","warning"));
+  }
+  const recovery=node("button","Copy private invoice recovery details","outline full");recovery.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(invoice));recovery.textContent="Recovery details copied";}catch{recovery.textContent="Clipboard unavailable";}};body.append(recovery);
+  const tx=node("input",undefined,"checkout-field");tx.placeholder="Confirmed transaction ID (64 hex characters)";tx.setAttribute("aria-label","Transaction ID");tx.maxLength=64;
+  const verify=node("button","Verify payment & activate","primary full"), feedback=node("p","","small");
+  verify.onclick=async()=>{if(!/^[0-9a-f]{64}$/i.test(tx.value.trim())){feedback.textContent="Enter a valid TRON transaction ID.";return;}verify.disabled=true;feedback.textContent="Checking confirmed transaction…";try{const result=await paymentApi("verify",{claim:invoice.claim,txid:tx.value.trim()});const verified=await verifyLicense(result.token,config.publicKey);if(!verified)throw Error("Payment verification returned an invalid or expired activation. Contact support, do not pay twice.");license=verified;saved.token=result.token;write();renderProfiles();clear();$("checkout").close();say("Payment verified. Membership activated.");}catch(e){feedback.textContent=e.message;}finally{verify.disabled=false;}};
+  body.append(tx,verify,feedback,node("p","Need help? Contact "+config.contact+". Applicable consumer rights remain unaffected.","tiny"));
+  const fresh=node("button","Discard invoice and create another","text-btn");fresh.onclick=()=>{if(confirm("Only discard an invoice if you have NOT sent payment. Continue?")){clear();automaticCheckout(plan,body);}};body.append(fresh);
+ };
+ const validate=x=>x.plan===plan&&x.wallet===config.wallet&&/^\d+\.\d{6}$/.test(x.amount)&&Number.isFinite(x.expires)&&/^[-_A-Za-z0-9]{43}$/.test(x.claim);
+ const remember=x=>{try{localStorage.setItem(key,JSON.stringify(x));}catch{}};
+ if(invoice&&validate(invoice)){
+  try{const x=await paymentApi("invoice",{claim:invoice.claim});if(!validate(x))throw Error("Invoice does not match this checkout.");invoice=x;remember(x);show();return;}catch(e){body.append(node("p","Existing invoice could not be verified. Do not pay until it can be restored. "+e.message,"warning"));}
+ }
+ body.append(node("p","Generate a private invoice before sending funds. A confirmed transfer activates your membership without email."));
+ const generate=node("button","Create payment invoice","primary full"),feedback=node("p","","small");generate.onclick=async()=>{generate.disabled=true;try{invoice=await paymentApi("invoice",{plan});if(invoice.wallet!==config.wallet||!/^\d+\.\d{6}$/.test(invoice.amount)||!Number.isFinite(invoice.expires)||typeof invoice.claim!=="string")throw Error("Payment configuration mismatch. Do not send funds.");try{localStorage.setItem(key,JSON.stringify(invoice));}catch{feedback.textContent="Local storage unavailable. Copy recovery details before paying.";}show();}catch(e){feedback.textContent=e.message;generate.disabled=false;}};
+ const restore=node("textarea",undefined,"checkout-field");restore.placeholder="Paste private invoice recovery details";restore.setAttribute("aria-label","Restore invoice");
+ const recover=node("button","Restore invoice","outline full");recover.onclick=async()=>{recover.disabled=true;try{const x=JSON.parse(restore.value);if(!validate(x))throw Error("Invalid invoice recovery details.");const actual=await paymentApi("invoice",{claim:x.claim});if(!validate(actual))throw Error("Invoice does not match this checkout.");invoice=actual;remember(actual);show();}catch(e){feedback.textContent=e.message;}finally{recover.disabled=false;}};
+ body.append(generate,feedback,restore,recover);
+}
+function checkout(plan){
+  const dialog=$("checkout");const body=$("checkoutBody");body.replaceChildren();$("checkoutTitle").textContent=(plan==="personal"?"Personal":"Professional")+" · "+price[plan]+" USDT";
+  if(!config.wallet||!config.qr||!config.contact||!config.publicKey){
+    body.append(node("p","Checkout is not open yet. The free studio is ready to use."),node("p","No funds will be accepted until the payment address, contact and activation system are configured.","warning"));
+  }else if(config.mode==="automatic"){
+    automaticCheckout(plan,body);
+  }else{
+    body.append(node("p","30 days of access · manual renewal. Send exactly "+price[plan]+" USDT on TRON (TRC20). Network fees are separate."));
+    const image=node("img",undefined,"qr");image.src=config.qr;image.alt="QR code for the published TRON receiving address";body.append(image,node("code",config.wallet,"address"));
+    const copy=node("button","Copy address","outline full");copy.onclick=async()=>{try{await navigator.clipboard.writeText(config.wallet);copy.textContent="Address copied";}catch{copy.textContent="Copy address manually";}};body.append(copy,node("p","Only send genuine USDT using TRC20. Wrong-network transfers may be unrecoverable. Independently compare the wallet address before sending.","warning"),node("p","After payment, submit your confirmed transaction ID. Access is activated manually after verification; forwarding a TXID alone does not establish ownership. Do not send sensitive keys or seed phrases.","small"));
+    const tx=node("input",undefined,"checkout-field");tx.placeholder="64-character transaction ID";tx.maxLength=64;tx.setAttribute("aria-label","Transaction ID");body.append(tx);
+    const claim=node("button","Email payment claim","primary full");claim.onclick=()=>{const id=tx.value.trim();if(!/^[a-f0-9]{64}$/i.test(id)){tx.setCustomValidity("Enter a valid TRON transaction ID.");tx.reportValidity();return;}tx.setCustomValidity("");const subject="UNAI "+plan+" membership"; const msg="Plan: "+plan+"\nAmount: "+price[plan]+" USDT TRC20\nTXID: "+id+"\n\nPlease confirm ownership and activate my membership.";window.location.href="mailto:"+config.contact+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(msg);};tx.oninput=()=>tx.setCustomValidity("");body.append(claim,node("p","If you need help or want to request a refund before activation, contact "+config.contact+". Applicable consumer rights remain unaffected.","tiny"));
+  }
+  if(!dialog.open)dialog.showModal();
+}
+document.querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>checkout(b.dataset.plan));
+$("close").onclick=()=>$("checkout").close();
+license=await verifyLicense(saved.token,config.publicKey);renderProfiles();
+setInterval(()=>{if(license&&license.exp<=Date.now()){license=null;renderProfiles();say("Membership expired. Renew to regain access to saved profiles.");}},30000);

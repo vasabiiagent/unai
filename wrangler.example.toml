@@ -1,0 +1,10 @@
+name = "unai"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-12-31"
+[vars]
+PAYMENTS_ENABLED = "false"
+TRON_ADDRESS = "YOUR_VALIDATED_PUBLIC_ADDRESS"
+[[d1_databases]]
+binding = "DB"
+database_name = "unai-invoices"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
