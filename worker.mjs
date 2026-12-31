@@ -1,3 +1,4 @@
+import { readiness } from "./functions/api/_readiness.mjs";
 import { handler } from "./functions/api/_payments.mjs";
 
 // Workers Static Assets serves matching public files without invoking this module.
@@ -5,6 +6,7 @@ import { handler } from "./functions/api/_payments.mjs";
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (path === "/api/readiness") return readiness(request, env);
     if (path === "/api/invoice") return handler({ request, env }, "create");
     if (path === "/api/verify") return handler({ request, env }, "verify");
     if (path === "/api" || path.startsWith("/api/")) {

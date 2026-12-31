@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHmac,generateKeyPairSync,verify} from "node:crypto";
+import {readiness} from "../functions/api/_readiness.mjs";
+test("owner preflight is read-only, authenticated, and closed when checkout opens",async t=>{
+  const origin="https://example.invalid", secret="test-secret", nonce="a".repeat(32),stamp=String(Date.now()),msg="UNAI readiness v1:"+stamp+":"+nonce;
+  const keys=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  let reads=0;
+  const env={PAYMENTS_ENABLED:"false",RATE_SECRET:secret,UNAI_PUBLIC_ORIGIN:origin,TRON_ADDRESS:"test",TRONGRID_API_KEY:"test",UNAI_SIGNING_KEY:keys.privateKey.export({type:"pkcs8",format:"pem"}),DB:{prepare(sql){assert.match(sql,/^SELECT /);return{first:async()=>{reads++;return null}}}}};
+  t.mock.method(globalThis,"fetch",async()=>Response.json({block_header:{raw_data:{number:10,timestamp:Date.now()}}}));
+  const req=proof=>new Request(origin+"/api/readiness",{method:"POST",headers:{"x-unai-time":stamp,"x-unai-nonce":nonce,"x-unai-proof":proof}});
+  assert.equal((await readiness(req("0".repeat(64)),env)).status,404);
+  assert.equal(reads,0);
+  const mac=createHmac("sha256",secret).update(msg).digest("hex");
+  const response=await readiness(req(mac),env);
+  assert.equal(response.status,200);
+  const result=await response.json();
+  assert.deepEqual(result.checks,{database:true,tronGrid:true,signingKey:true});
+  assert.equal(verify("sha256",Buffer.from(msg),{key:keys.publicKey,dsaEncoding:"ieee-p1363"},Buffer.from(result.proof,"base64")),true);
+  assert.equal(reads,1);
+  assert.equal((await readiness(req(mac),{...env,PAYMENTS_ENABLED:"true"})).status,404);
+  assert.equal(reads,1);
+});
