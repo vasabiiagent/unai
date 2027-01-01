@@ -8,7 +8,7 @@ Requirements: a WebGPU browser with `shader-f16` and a large buffer limit (recen
 
 Mac localhost (`npm run dev`) keeps the native llama.cpp path (Apple silicon, about 1.15 GB download) and is unchanged.
 
-Limits: the 1.5B model can change meaning (for example, turning a statement into a request). UNAI flags dropped numbers, dates and emails, and says to review every draft. Browser downloads are not hash-pinned (WebLLM fetches the repo's `main`); the native path verifies SHA-256.
+Limits: the 1.5B model can change meaning (for example, turning a statement into a request). UNAI flags dropped numbers, dates and emails, and says to review every draft. Browser weights come from an immutable Hugging Face revision with per-shard SHA-256 and size checks; config, tokenizer and model library use SRI.
 
 ## Checklist
 

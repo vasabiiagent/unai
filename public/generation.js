@@ -50,9 +50,24 @@ export async function generateLocally(prompt, signal) {
 }
 
 const factPattern = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|[$€£]?\d[\d,.:]*\w*/g;
+const numberWords = {one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12};
+const commonCapitals = new Set(["I","Hi","Hello","Dear","Thanks","Thank","Best","Regards","Sincerely","Subject","Cheers","Please","Also","Let","Could","Would","Just","Here","We","Our","Your"]);
+
+const clean = text => text.replace(/(\d)(?:st|nd|rd|th)\b/g, "$1").replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, word => numberWords[word.toLowerCase()]);
+const facts = text => [...new Set(clean(text).replace(/\[[^\]]*\]/g, " ").match(factPattern)?.map(fact => fact.replace(/[.,:]+$/, "")))];
+const names = text => new Set(text.replace(/\[[^\]]*\]/g, " ").replace(/^Subject:.*$/gim, " ").match(/(?<![.!?:\n]\s|^)\b[A-Z][a-z]{2,}\b/g));
 
 export function missingFacts(source, text) {
-  const found = new Set(text.match(factPattern)?.map(fact => fact.replace(/[.,:]+$/, "")));
-  return [...new Set(source.match(factPattern)?.map(fact => fact.replace(/[.,:]+$/, "")))]
-    .filter(fact => !found.has(fact));
+  const found = new Set(facts(text));
+  return facts(source).filter(fact => !found.has(fact));
+}
+
+export function addedFacts(source, text) {
+  const known = new Set(facts(source));
+  const sourceNames = names(source);
+  const sourceWords = new Set(source.match(/[A-Za-z]+/g)?.map(word => word.toLowerCase()));
+  return [
+    ...facts(text).filter(fact => !known.has(fact)),
+    ...[...names(text)].filter(name => !commonCapitals.has(name) && !sourceNames.has(name) && !sourceWords.has(name.toLowerCase()))
+  ];
 }

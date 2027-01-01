@@ -101,3 +101,19 @@ test("browser model library and wasm are vendored and CSP allows only model host
   await readFile(new URL("../public/vendor/web-llm.js", import.meta.url));
   if (browserModel) await readFile(new URL("../public/" + browserModel.lib, import.meta.url));
 });
+
+test("addedFacts flags unsupported numbers and names but not placeholders or number words", async () => {
+  const {addedFacts, missingFacts} = await import("../public/generation.js");
+  const source = "We will refund $89.50 in 5 business days. Order 88213 shipped Jan 4. Priya owns the fix.";
+  assert.deepEqual(addedFacts(source, "We will refund $89.50 in five business days.\n\nHi [Name],\nPriya owns the fix. Thanks!"), []);
+  const added = addedFacts(source, "We processed it on March 3, 2023, said Jordan.");
+  assert.ok(added.includes("2023") && added.includes("Jordan"));
+  assert.ok(addedFacts(source, "Refund of $120 sent.").includes("$120"));
+  assert.deepEqual(missingFacts("Meet 3 people", "Meet three people"), []);
+});
+
+test("fact checks ignore ordinals and subject lines", async () => {
+  const {addedFacts, missingFacts} = await import("../public/generation.js");
+  assert.deepEqual(missingFacts("Ends May 2.", "Ends May 2nd."), []);
+  assert.deepEqual(addedFacts("Refund $5.", "Subject: Immediate Refund Information\n\nRefund $5."), []);
+});

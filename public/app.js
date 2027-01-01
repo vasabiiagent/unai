@@ -3,7 +3,7 @@ import {approvedPreference, compareReturned, maxDrafts, parseDraftRecord, saveDr
 import {cardLink, drawCard, readCardLink, voiceCard} from "./card.js";
 import {parsePreferences, preferenceFields, taskContext, voiceKit, workflows} from "./workflows.js";
 import {browserModel, browserModelCached, browserSupport, generateInBrowser, loadBrowserModel} from "./browser-model.js";
-import {generateLocally, localGenerationPrompt, missingFacts, modelPath} from "./generation.js";
+import {generateLocally, localGenerationPrompt, addedFacts, missingFacts, modelPath} from "./generation.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
 
@@ -938,7 +938,8 @@ $("taskForm").onsubmit = async event => {
   } else if (!localWorkspace && identity && !identity.demo && modelState !== "cached") {
     $("generationStatus").textContent = modelState === "unsupported" ?
       "Browser generation needs WebGPU and about 2 GB of free memory. Use the brief below." :
-      "Download the on-device model first, or use the brief below.";
+      modelState === "downloading" ? "The model is still downloading. Your brief is ready below; draft with the model when the download finishes." :
+      "Your brief is ready below. Download the optional on-device model to draft here.";
   } else if (identity && !identity.demo) {
     const request = new AbortController();
     generation = request;
@@ -958,10 +959,13 @@ $("taskForm").onsubmit = async event => {
       revealDraft();
       $("draft").focus({preventScroll:true});
       $("draftEditor").scrollIntoView({block:"start"});
-      const lost = missingFacts(draft + " " + context.goal, text);
-      $("generationStatus").textContent = lost.length ?
-        "Draft generated on this device. Check these details before sharing: " + lost.slice(0,5).join(", ") + "." :
-        "Draft generated on this device. Review it before sharing.";
+      const source = draft + " " + context.goal + " " + context.audience;
+      const lost = missingFacts(source, text);
+      const added = addedFacts(source, text);
+      const notes = [lost.length && "missing from the draft: " + lost.slice(0,5).join(", "),
+        added.length && "not in your source: " + added.slice(0,5).join(", ")].filter(Boolean);
+      $("generationStatus").textContent = "Draft generated on this device. " + (notes.length ?
+        "Check before sharing — " + notes.join("; ") + "." : "Review it before sharing.");
       return;
     } catch (error) {
       if (generation !== request) return;

@@ -119,7 +119,13 @@ The [v0.4.0 operator reference](docs/payment-and-operations-v0.4.md) retains the
 
 ## Browser generation
 
-On the public site, **Download model** asks for consent, stores Qwen2.5-1.5B-Instruct (about 1.1 GB, Apache-2.0) in your browser cache, and writes with WebLLM and WebGPU. Your text is never uploaded, and later visits reuse the cache. It needs a recent desktop Chromium browser with WebGPU and `shader-f16`; other devices keep voice briefs. Measured in Chrome on an M2: 1.1 GB cache, about 430 s first load on this network, 4–6 s per short draft, about 225 MB JS heap. Review every draft: the small model can change meaning. On the Mac localhost server the native llama.cpp path is used instead.
+On the public site, **Download model** asks for consent, stores Qwen2.5-1.5B-Instruct (Apache-2.0) in your browser cache, and writes with WebLLM and WebGPU. Your text is never uploaded, and later visits reuse the cache. The brief is available immediately, before and during the download. It needs a recent desktop Chromium browser with WebGPU and `shader-f16`; other devices keep voice briefs.
+
+Download: 868 MB of weights (876 MB cached) from a Hugging Face revision pinned to commit `9bd564b`. Every shard is checked against its pinned SHA-256 and size. The config, tokenizer and compiled model library are checked with SRI hashes. The download reports byte progress, fails only after 60 seconds with no bytes, and retries each shard up to three times. Shards finished earlier are reused.
+
+Measured in Chrome on an M2, 10 realistic tasks: 1.1–3.8 s per draft, about 42–225 MB JS heap, 0 download retries. All names, dates and numbers survived in 10 of 10 drafts. Meaning still drifted in 4 of 10: statements turned into questions, a dropped "will not extend the deadline", invented "we've processed your refund", and a "here's a revised version" preamble. UNAI flags dropped and added numbers, dates, emails and names, and tells you to review every draft.
+
+On the Mac localhost server the native llama.cpp path is used instead.
 
 ## License
 
