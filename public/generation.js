@@ -1,4 +1,3 @@
-import {instructions} from "./core.js";
 import {memoryBrief} from "./revision.js";
 import {parsePreferences, taskContext, workflows} from "./workflows.js";
 
@@ -12,16 +11,24 @@ export function localGenerationPrompt(profile, {context, goal, audience, draft})
   }
   const format = taskContext(context, goal);
   const settings = parsePreferences(profile.settings);
+  const {metrics, patterns} = profile;
+  const style = [
+    "Typical sentence length: " + metrics.sentenceLength.toFixed(1) + " words",
+    patterns?.sentences >= 5 && "middle half: " + patterns.lower + "–" + patterns.upper + " words",
+    "typical paragraph length: " + Math.round(metrics.paragraphLength) + " words",
+    "contractions per 100 words: " + metrics.contractions.toFixed(1),
+    patterns?.sentences >= 5 && "first-person openings: " + patterns.firstPerson + " of " + patterns.sentences
+  ].filter(Boolean).join("; ");
   return [
-    goal && "Task: " + goal,
-    "Format: " + workflows[format].label,
-    audience && "Reader: " + audience,
-    draft && "Draft to revise:\n" + draft,
     settings.tone && "Preferred tone: " + settings.tone,
     settings.structure && "Preferred structure: " + settings.structure,
     profile.preferences?.trim() && "Writing preferences: " + profile.preferences.trim(),
     memoryBrief(profile, format),
-    instructions(profile)
+    "Measured style guidance: " + style + ".",
+    "Format: " + workflows[format].label,
+    audience && "Reader: " + audience,
+    draft && "Source draft:\n" + draft,
+    "Task: " + (goal || "Revise the source draft in my voice.")
   ].filter(Boolean).join("\n\n");
 }
 

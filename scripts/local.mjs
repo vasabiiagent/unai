@@ -12,7 +12,7 @@ const contentTypes = {
   svg:"image/svg+xml",
   json:"application/json"
 };
-const system = "Write or revise the requested draft. Follow explicit writing preferences before measured patterns. Preserve supplied facts. Use bracketed placeholders for essential missing details. Return only the draft itself.";
+const system = "Write or revise the requested draft. Include every requested detail and keep each deadline with its original action. Do not invent facts or commitments. Follow the requested length and use saved style guidance quietly. Explicit preferences take priority. Use bracketed placeholders for essential missing details. Output only the finished draft. Never print labels about writing style.";
 
 function json(response, status, value) {
   response.writeHead(status, {"Content-Type":"application/json; charset=utf-8", "Cache-Control":"no-store"});
@@ -64,7 +64,7 @@ export function createLocalServer(infer = fetch) {
             messages:[{role:"system", content:system}, {role:"user", content:prompt}],
             stream:false,
             max_tokens:512,
-            temperature:0.35
+            temperature:0
           }),
           redirect:"error",
           signal:AbortSignal.any([abort.signal, AbortSignal.timeout(90_000)])

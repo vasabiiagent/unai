@@ -863,7 +863,7 @@ $("taskForm").onsubmit = async event => {
       revealDraft();
       $("draft").focus({preventScroll:true});
       $("draftEditor").scrollIntoView({block:"start"});
-      $("generationStatus").textContent = "Draft generated on this device.";
+      $("generationStatus").textContent = "Draft generated on this device. Review it before sharing.";
       return;
     } catch (error) {
       if (generation !== request) return;
