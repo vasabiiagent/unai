@@ -68,7 +68,11 @@
       </div>
       <form id="taskForm" class="composer">
         <div class="input-body">
-          <label for="goal">What do you want to write?</label>
+          <div class="actions mode-switch" role="radiogroup" aria-label="What do you want to do?">
+            <label class="check"><input type="radio" name="mode" id="modeWrite" value="write" checked> Write something new</label>
+            <label class="check"><input type="radio" name="mode" id="modeImprove" value="improve"> Improve my text</label>
+          </div>
+          <label id="goalLabel" for="goal">What do you want to write?</label>
           <textarea id="goal" class="main-input task-input" rows="3" maxlength="4000" spellcheck="false" autocomplete="off" placeholder="Describe what to write, or paste text to improve. e.g. Email a client asking for feedback on a first draft."></textarea>
         </div>
         <details id="taskDetails" class="inline-details"><summary>Task options</summary>
@@ -91,7 +95,10 @@
         </div>
         <p id="taskError" class="form-error" role="alert" hidden></p>
         <p id="generationStatus" role="status" class="generation-status small muted"></p>
-        <button id="learnFromText" class="text-btn" type="button" hidden>Make it sound like me from this text</button>
+        <div id="learnPanel" class="small muted" hidden>
+          <p id="learnHint"></p>
+          <button id="learnFromText" class="text-btn" type="button" disabled>Save my style</button>
+        </div>
       </form>
       <section id="modelSetup" class="subpanel" aria-labelledby="modelSetupTitle" hidden>
         <h2 id="modelSetupTitle">Optional: write on this device</h2>

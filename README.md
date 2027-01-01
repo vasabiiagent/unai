@@ -117,15 +117,21 @@ Cloudflare Workers still serves `public/` with the existing `wrangler.jsonc` and
 
 The [v0.4.0 operator reference](docs/payment-and-operations-v0.4.md) retains the historical payment and hosting instructions. Checkout remains closed.
 
-## Browser generation
+## Using UNAI
 
-On the public site, **Download model** asks for consent, stores Qwen2.5-1.5B-Instruct (Apache-2.0) in your browser cache, and writes with WebLLM and WebGPU. Your text is never uploaded, and later visits reuse the cache. The brief is available immediately, before and during the download. It needs a recent desktop Chromium browser with WebGPU and `shader-f16`; other devices keep voice briefs.
+Open the page and use the one composer. Choose **Write something new** (describe the task) or **Improve my text** (paste it). Nothing is required first: no signup, no profile, no download.
 
-Download: 868 MB of weights (876 MB cached) from a Hugging Face revision pinned to commit `9bd564b`. Every shard is checked against its pinned SHA-256 and size. The config, tokenizer and compiled model library are checked with SRI hashes. The download reports byte progress, fails only after 60 seconds with no bytes, and retries each shard up to three times. Shards finished earlier are reused.
+Three execution paths, from instant to optional:
 
-Measured in Chrome on an M2, 10 realistic tasks: 1.1–3.8 s per draft, about 42–225 MB JS heap, 0 download retries. All names, dates and numbers survived in 10 of 10 drafts. Meaning still drifted in 4 of 10: statements turned into questions, a dropped "will not extend the deadline", invented "we've processed your refund", and a "here's a revised version" preamble. UNAI flags dropped and added numbers, dates, emails and names, and tells you to review every draft.
+1. **Instant, no download.** Your text and its style notes (filler phrases, repeated words, spacing, dashes) appear in the draft tools in milliseconds, and a copyable brief is prepared. This is deterministic checking, not generated text.
+2. **Private on-device generation (optional).** **Download model** stores Qwen2.5-1.5B-Instruct (Apache-2.0, about 870 MB) in your browser after consent. Then **Write** and **Improve** draft on your device and your text is never uploaded.
+3. **Your own AI tool.** Copy the brief and open ChatGPT, Claude or Gemini yourself. UNAI has no API keys, accounts or server-side AI connections.
 
-On the Mac localhost server the native llama.cpp path is used instead.
+**Personalization is optional and approved by you.** In **Improve my text**, paste 100+ words of your own writing and choose **Save my style**. UNAI stores measurements such as sentence length, not your text. Corrections you approve later become saved preferences.
+
+Model details: Hugging Face revision pinned to commit `9bd564b`; every shard is checked against its pinned SHA-256 and size, and the config, tokenizer and model library against SRI hashes. Downloads report bytes, fail after 60 seconds without data, and retry each shard three times. Requires a desktop Chromium browser with WebGPU and `shader-f16`; other devices keep paths 1 and 3.
+
+Measured (Chrome, M2, 10 realistic tasks): 1.1–3.8 s per draft, 0 download retries. Names, dates and numbers survived in 9 of 10. Meaning still drifted in about 4 of 10: statements turned into questions, dropped commitments, invented claims. UNAI flags dropped or added numbers, names, negations and new questions, and every draft needs your review. On the Mac localhost server the native llama.cpp path is used instead.
 
 ## License
 

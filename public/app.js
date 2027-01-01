@@ -421,16 +421,25 @@ function renderVoice() {
   refreshModel();
 }
 
+const improving = () => $("modeImprove").checked;
+
 function syncAction() {
   const value = profile();
   const ready = modelState === "cached";
-  $("previewKit").firstChild.textContent = value && !value.demo ? "Apply my voice " : !value && ready ? "Write " : "Prepare brief ";
+  const verb = improving() ? "Improve" : "Write";
+  $("previewKit").firstChild.textContent = ready ? verb + " " : improving() ? "Check my text " : "Prepare brief ";
+  $("goalLabel").textContent = improving() ? "Paste the text to improve" : "What do you want to write?";
+  $("goal").placeholder = improving() ? "Paste an email, post or draft. UNAI checks it and, with the optional model, rewrites it." :
+    "Describe what to write. e.g. Email a client asking for feedback on a first draft.";
   updateLearn();
 }
 
 function updateLearn() {
-  const text = $("goal").value + " " + ($("includeDraft").checked ? $("draft").value : "");
-  $("learnFromText").hidden = Boolean(profile()) || demo || wordCount(text) < minimumSampleWords;
+  const count = wordCount($("goal").value);
+  $("learnPanel").hidden = Boolean(profile()) || demo || !improving();
+  $("learnFromText").disabled = count < minimumSampleWords;
+  $("learnHint").textContent = "Optional: to sound like you, paste your own writing here (" + Math.min(count, minimumSampleWords) +
+    " / " + minimumSampleWords + " words), then save your style. UNAI stores measurements such as sentence length, not your text.";
 }
 
 async function refreshBrowserModel(download) {
@@ -518,14 +527,14 @@ async function refreshModel(download = false) {
 
 $("downloadModel").onclick = () => refreshModel(true);
 $("goal").addEventListener("input", updateLearn);
-$("includeDraft").addEventListener("change", updateLearn);
+for (const id of ["modeWrite","modeImprove"]) $(id).addEventListener("change", syncAction);
 $("learnFromText").onclick = () => {
   try {
-    const text = ($("goal").value + "\n\n" + ($("includeDraft").checked ? $("draft").value : "")).trim();
+    const text = $("goal").value.trim();
     saveProfiles([makeProfile("My voice", [text])], 0);
     demo = false;
     renderVoice();
-    $("generationStatus").textContent = "Saved on this device. Apply my voice will now follow your writing; open My voice to review or delete it.";
+    $("generationStatus").textContent = "Style saved on this device (measurements only). Open My voice to review or delete it.";
   } catch (error) {
     $("generationStatus").textContent = error.message;
   }
@@ -960,7 +969,7 @@ $("taskForm").onsubmit = async event => {
   $("taskError").hidden = true;
   clearBrief();
   const identity = demo ? undefined : profile() ?? plainProfile;
-  if (!draft.trim() && wordCount(context.goal) >= 40) {
+  if (improving()) {
     draft = context.goal;
     context.goal = "";
   }
@@ -970,6 +979,7 @@ $("taskForm").onsubmit = async event => {
     $("generationStatus").textContent = modelState === "unsupported" ?
       "Browser generation needs WebGPU and about 2 GB of free memory. Use the brief below." :
       modelState === "downloading" ? "The model is still downloading. Your brief is ready below; draft with the model when the download finishes." :
+      improving() ? "Your text and its style notes are in the draft tools below, and the brief is ready. Download the optional model to rewrite on this device." :
       "Your brief is ready below. Download the optional on-device model to draft here.";
   } else if (identity && !identity.demo) {
     const request = new AbortController();
@@ -1015,6 +1025,10 @@ $("taskForm").onsubmit = async event => {
   if (!$("originalInput").value && wordCount($("draft").value)) {
     baseline = $("draft").value;
     $("originalInput").value = baseline;
+  }
+  if (improving() && draft.trim() && !$("draft").value.trim()) {
+    editDraft(draft, null);
+    revealDraft();
   }
   $("kitText").value = voiceKit(profile(), {...context,draft});
   returnContext = context.context;
