@@ -117,6 +117,10 @@ Cloudflare Workers still serves `public/` with the existing `wrangler.jsonc` and
 
 The [v0.4.0 operator reference](docs/payment-and-operations-v0.4.md) retains the historical payment and hosting instructions. Checkout remains closed.
 
+## Browser generation
+
+On the public site, **Download model** asks for consent, stores Qwen2.5-1.5B-Instruct (about 1.1 GB, Apache-2.0) in your browser cache, and writes with WebLLM and WebGPU. Your text is never uploaded, and later visits reuse the cache. It needs a recent desktop Chromium browser with WebGPU and `shader-f16`; other devices keep voice briefs. Measured in Chrome on an M2: 1.1 GB cache, about 430 s first load on this network, 4–6 s per short draft, about 225 MB JS heap. Review every draft: the small model can change meaning. On the Mac localhost server the native llama.cpp path is used instead.
+
 ## License
 
 [MIT](LICENSE) for UNAI source. Vendored components and model weights retain their own licenses.

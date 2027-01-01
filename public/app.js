@@ -2,6 +2,7 @@ import {analyze, compare, makeProfile, maxSamples, metrics, minimumSampleWords, 
 import {approvedPreference, compareReturned, maxDrafts, parseDraftRecord, saveDraftVersion} from "./revision.js";
 import {cardLink, drawCard, readCardLink, voiceCard} from "./card.js";
 import {parsePreferences, preferenceFields, taskContext, voiceKit, workflows} from "./workflows.js";
+import {browserModel, browserModelCached, browserSupport, generateInBrowser, loadBrowserModel} from "./browser-model.js";
 import {generateLocally, localGenerationPrompt, missingFacts, modelPath} from "./generation.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
@@ -419,8 +420,49 @@ function renderVoice() {
   refreshModel();
 }
 
+async function refreshBrowserModel(download) {
+  const button = $("downloadModel");
+  const real = profile() && !profile().demo;
+  if (!real || modelState === "downloading") return;
+  const supported = await browserSupport();
+  let cached = supported && await browserModelCached();
+  if (supported && download && !cached) {
+    modelState = "downloading";
+    button.hidden = true;
+    $("modelConsent").hidden = true;
+    const progress = $("modelProgress");
+    progress.hidden = false;
+    progress.max = 1;
+    progress.value = 0;
+    try {
+      await loadBrowserModel(report => {
+        progress.value = report.progress;
+        $("modelStatus").textContent = report.progress >= 1 ? "Preparing the model on this device…" :
+          "Downloading… " + Math.floor(report.progress * 100) + "%";
+      });
+      cached = true;
+    } catch {
+      $("modelStatus").textContent = "Download stopped. Select Resume or retry download to continue.";
+    }
+    progress.hidden = true;
+    button.hidden = false;
+  }
+  modelState = !supported ? "unsupported" : cached ? "cached" : "missing";
+  $("modelSetup").hidden = modelState !== "missing";
+  $("modelConsent").hidden = false;
+  $("modelConsent").textContent = "Download " + browserModel.size + " from Hugging Face once to store the model in this browser. Writing then runs on this device and your text is never uploaded. Allow about 2 GB of free space. You can use voice briefs without downloading.";
+  button.textContent = "Download model";
+  if (modelState === "unsupported") {
+    $("generationStatus").textContent = "Browser generation needs WebGPU and about 2 GB of free memory, such as recent desktop Chrome or Edge. Use the brief below.";
+  } else if (cached && download) {
+    $("modelStatus").textContent = "";
+    $("generationStatus").textContent = "Model ready on this device. Apply my voice to write.";
+  }
+}
+
 async function refreshModel(download = false) {
   clearTimeout(modelPoll);
+  if (!localWorkspace) return refreshBrowserModel(download);
   if (!localWorkspace || !profile() || profile().demo) {
     $("modelSetup").hidden = true;
     return;
@@ -893,13 +935,18 @@ $("taskForm").onsubmit = async event => {
   const identity = profile();
   if (localWorkspace && modelState === "unsupported" && identity && !identity.demo) {
     $("generationStatus").textContent = "Local generation requires an Apple silicon Mac with macOS 14+ and 8 GB of memory. Use the brief below.";
-  } else if (localWorkspace && identity && !identity.demo) {
+  } else if (!localWorkspace && identity && !identity.demo && modelState !== "cached") {
+    $("generationStatus").textContent = modelState === "unsupported" ?
+      "Browser generation needs WebGPU and about 2 GB of free memory. Use the brief below." :
+      "Download the on-device model first, or use the brief below.";
+  } else if (identity && !identity.demo) {
     const request = new AbortController();
     generation = request;
     $("previewKit").disabled = true;
     $("generationStatus").textContent = "Writing on this device…";
     try {
-      const text = await generateLocally(localGenerationPrompt(identity, {...context,draft}), request.signal);
+      const prompt = localGenerationPrompt(identity, {...context,draft});
+      const text = await (localWorkspace ? generateLocally(prompt, request.signal) : generateInBrowser(prompt, request.signal));
       if (generation !== request) return;
       generation = null;
       if (draft.trim() && !$("originalInput").value) {
@@ -918,7 +965,8 @@ $("taskForm").onsubmit = async event => {
       return;
     } catch (error) {
       if (generation !== request) return;
-      $("generationStatus").textContent = error instanceof TypeError || error.name === "TimeoutError" ?
+      $("generationStatus").textContent = error.name === "AbortError" ? "" :
+        error instanceof TypeError || error.name === "TimeoutError" || !error.message ?
         "Local generation is unavailable. Use the brief below." : error.message;
       refreshModel();
     } finally {

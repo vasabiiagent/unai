@@ -2,14 +2,13 @@
 
 ## Where AI generation runs
 
-Public Cloudflare site: **no AI generation.** The Worker serves static files and closed checkout endpoints only. `/api/local/*` is not routed, and the browser enables generation only on `http://127.0.0.1` or `http://localhost` (`localWorkspace` in `public/app.js`). The hosted site prepares portable briefs that users copy into their own AI tool.
+Public site: **in the visitor's browser, on their GPU, with no server and no paid service.** After explicit consent, the page downloads Qwen2.5-1.5B-Instruct (q4f16_1, Apache-2.0, about 1.1 GB) from Hugging Face into the browser's persistent cache. The WebLLM runtime (Apache-2.0) and its compiled model library are vendored under `public/vendor/`. Writing never leaves the device.
 
-Real generation needs the local helper on an Apple silicon Mac (macOS 14+, Node 20.3+, 8 GB memory, about 2 GB free disk):
+Requirements: a WebGPU browser with `shader-f16` and a large buffer limit (recent desktop Chrome or Edge on a machine with about 2 GB free memory). Other browsers and devices see an explanatory message and keep the copyable brief. Safari, Firefox and phones are untested.
 
-    git clone https://github.com/vasabiiagent/unai.git && cd unai
-    npm run dev          # open http://127.0.0.1:8787, choose "Download model and runtime" once
+Mac localhost (`npm run dev`) keeps the native llama.cpp path (Apple silicon, about 1.15 GB download) and is unchanged.
 
-`scripts/local.mjs` downloads and runs llama.cpp and Qwen2.5-1.5B (Apache-2.0 weights, MIT runtime) on demand. Nothing is sent off the device after the download. Browsers cannot reach a user's localhost from the hosted origin, so a public-site "Generate" button would need a hosted model, which is out of scope (no paid infrastructure).
+Limits: the 1.5B model can change meaning (for example, turning a statement into a request). UNAI flags dropped numbers, dates and emails, and says to review every draft. Browser downloads are not hash-pinned (WebLLM fetches the repo's `main`); the native path verifies SHA-256.
 
 ## Checklist
 
@@ -19,8 +18,9 @@ Real generation needs the local helper on an Apple silicon Mac (macOS 14+, Node 
 - [ ] Record the active production Worker version and the `main` SHA
 - [ ] Payment flags closed: `/api/invoice` and `/api/verify` return 503
 - [ ] `/api/local/model` and `/api/local/generate` return 404 on the hosted origin
-- [ ] Hosted browser makes no model download or inference request
+- [ ] Hosted browser requests only `huggingface.co` and `*.hf.co`, and only after consent
+- [ ] Generation tested on a second desktop GPU and in Edge; unsupported browsers show the fallback
 - [ ] Clean model download tested on a second Mac
-- [ ] README and site copy say: hosted = briefs, local Mac = drafts, and drafts need review
+- [ ] README and site copy say: drafts run on-device in WebGPU browsers and need review
 - [ ] Merge only after approval. Recheck the public URL and version, and roll back on any checkout exposure
 - [ ] No D1 schema or binding changes in this release

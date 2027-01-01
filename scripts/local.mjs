@@ -1,7 +1,7 @@
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
-import {generationPath, modelPath} from "../public/generation.js";
+import {draftingInstruction as system, generationPath, modelPath} from "../public/generation.js";
 import {createModelManager} from "./model.mjs";
 
 const host = "127.0.0.1";
@@ -12,7 +12,6 @@ const contentTypes = {
   svg:"image/svg+xml",
   json:"application/json"
 };
-const system = "Write or revise the requested draft for its recipient. Include every requested detail and keep each deadline with its original action. Preserve unspecified subjects as written. Keep who does what, each action verb, and every number, date and name exactly; never turn a statement into a request or change I to we. Do not invent facts or commitments. Follow the requested length and use saved style guidance quietly. Explicit preferences take priority. Use bracketed placeholders for essential missing details. Output only text the sender would send. Apply restrictions silently, and omit instructions and style labels.";
 
 function json(response, status, value) {
   response.writeHead(status, {"Content-Type":"application/json; charset=utf-8", "Cache-Control":"no-store"});

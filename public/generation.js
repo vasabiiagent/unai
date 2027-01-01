@@ -4,6 +4,7 @@ import {parsePreferences, taskContext, workflows} from "./workflows.js";
 export const generationPath = "/api/local/generate";
 export const modelPath = "/api/local/model";
 export const maxDraftLength = 4000;
+export const draftingInstruction = "Write or revise the requested draft for its recipient. Include every requested detail and keep each deadline with its original action. Preserve unspecified subjects as written. Keep who does what, each action verb, and every number, date and name exactly; never turn a statement into a request or change I to we. Do not invent facts or commitments. Follow the requested length and use saved style guidance quietly. Explicit preferences take priority. Use bracketed placeholders for essential missing details. Output only text the sender would send. Apply restrictions silently, and omit instructions and style labels.";
 
 export function localGenerationPrompt(profile, {context, goal, audience, draft}) {
   if (!profile || profile.demo) throw Error("Save a personal voice profile to generate a draft.");

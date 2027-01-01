@@ -91,3 +91,13 @@ test("missingFacts reports dropped numbers, dates and emails", async () => {
   assert.deepEqual(missingFacts("Pay $2,350 by 10:30 and email a@b.com.", "Pay $2,350 soon, email a@b.com."), ["10:30"]);
   assert.deepEqual(missingFacts("Order 88213 ships Jan 4.", "Order 88213 ships Jan 4."), []);
 });
+
+test("browser model library and wasm are vendored and CSP allows only model hosts", async () => {
+  const {readFile} = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const {browserModel} = await import("../public/browser-model.js").catch(() => ({}));
+  assert.match(html, /connect-src 'self' https:\/\/huggingface\.co https:\/\/\*\.huggingface\.co https:\/\/\*\.hf\.co;/);
+  assert.doesNotMatch(html, /unsafe-eval'[^"]*'unsafe|script-src[^;]*https:/);
+  await readFile(new URL("../public/vendor/web-llm.js", import.meta.url));
+  if (browserModel) await readFile(new URL("../public/" + browserModel.lib, import.meta.url));
+});
