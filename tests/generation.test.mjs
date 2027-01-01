@@ -124,3 +124,9 @@ test("meaningFlags catches dropped commitments and new questions", async () => {
   assert.deepEqual(meaningFlags("We can't promise a replacement.", "We cannot promise a replacement."), []);
   assert.deepEqual(meaningFlags("Call me.", "Call me."), []);
 });
+
+test("plain prompts use no invented style guidance", () => {
+  const prompt = localGenerationPrompt({plain:true}, {context:"email", goal:"Email Dana about the invoice.", audience:"", draft:""});
+  assert.match(prompt, /Email Dana about the invoice/);
+  assert.doesNotMatch(prompt, /Measured style guidance|sentence length/);
+});

@@ -16,6 +16,7 @@ const demoSamples = [
   "I keep a notebook beside my desk. Most days, I write one idea before I open my inbox. It helps me make a little room for thinking before the day gets crowded. I do not always have a finished answer, and that is fine. I prefer a useful question to a polished claim.",
   "Last week I changed the way I organize my notes. Instead of making more folders, I started writing a short summary at the end of each day. The difference was small, but I could find things faster. When I share what I learned, I try to give a concrete example. I want my writing to have that same quality. Simple, specific, and easy to return to."
 ];
+const plainProfile = {plain:true};
 const exampleProfile = {...makeProfile("Demo voice", demoSamples), demo:true};
 
 function element(tag, text, className) {
@@ -182,7 +183,7 @@ function launchWorkspace() {
   }
   const previous = location.hash.slice(1);
   leaveSharedLink();
-  showStage(previous === "samples" ? "samples" : previous === "studio" || profile() ? "studio" : "samples",false);
+  showStage(previous === "samples" ? "samples" : previous === "studio" || !previous || profile() ? "studio" : "studio",false);
   if (previous === "voice" && profile()) openShare();
   if (previous === "library") $("libraryDialog").showModal();
   if (previous === "pricing") $("plansDialog").showModal();
@@ -407,11 +408,11 @@ function renderVoice() {
   }
   $("voiceSignal").hidden = !value;
   $("goal").setAttribute("aria-describedby",value ? "kitProfile voiceSignalFact" : "kitProfile");
-  $("previewKit").firstChild.textContent = value && !value.demo ? "Apply my voice " : "Prepare brief ";
+  syncAction();
   const status = $("kitProfile");
   status.replaceChildren();
   if (!value) {
-    status.append("Add a task to prepare a brief, or ",button("find your writing voice","text-btn inline-button",startSamples),".");
+    status.append("Describe what to write, or paste text to improve. ",button("Make it sound like me","text-btn inline-button",startSamples));
   } else {
     status.append(value.demo ? "Using an example voice." :
       value.name === "My voice" ? "Your voice is ready to use." : "Using “" + value.name + "”");
@@ -420,10 +421,21 @@ function renderVoice() {
   refreshModel();
 }
 
+function syncAction() {
+  const value = profile();
+  const ready = modelState === "cached";
+  $("previewKit").firstChild.textContent = value && !value.demo ? "Apply my voice " : !value && ready ? "Write " : "Prepare brief ";
+  updateLearn();
+}
+
+function updateLearn() {
+  const text = $("goal").value + " " + ($("includeDraft").checked ? $("draft").value : "");
+  $("learnFromText").hidden = Boolean(profile()) || demo || wordCount(text) < minimumSampleWords;
+}
+
 async function refreshBrowserModel(download) {
   const button = $("downloadModel");
-  const real = profile() && !profile().demo;
-  if (!real || modelState === "downloading") return;
+  if (demo || modelState === "downloading") return;
   const supported = await browserSupport();
   let cached = supported && await browserModelCached();
   if (supported && download && !cached) {
@@ -449,6 +461,7 @@ async function refreshBrowserModel(download) {
   }
   modelState = !supported ? "unsupported" : cached ? "cached" : "missing";
   $("modelSetup").hidden = modelState !== "missing";
+  syncAction();
   $("modelConsent").hidden = false;
   $("modelConsent").textContent = "Download " + browserModel.size + " from Hugging Face once to store the model in this browser. Writing then runs on this device and your text is never uploaded. Allow about 2 GB of free space. You can use voice briefs without downloading.";
   button.textContent = "Download model";
@@ -463,7 +476,7 @@ async function refreshBrowserModel(download) {
 async function refreshModel(download = false) {
   clearTimeout(modelPoll);
   if (!localWorkspace) return refreshBrowserModel(download);
-  if (!localWorkspace || !profile() || profile().demo) {
+  if (!localWorkspace || demo) {
     $("modelSetup").hidden = true;
     return;
   }
@@ -477,9 +490,10 @@ async function refreshModel(download = false) {
       $("generationStatus").textContent = "Download verified. Apply my voice to write locally.";
     }
     modelState = info.state;
+    syncAction();
     const downloading = info.state === "downloading";
     const setup = ["missing","downloading","error"].includes(info.state);
-    $("modelSetup").hidden = !setup || !profile() || profile().demo;
+    $("modelSetup").hidden = !setup || demo;
     $("modelConsent").hidden = downloading;
     const progress = $("modelProgress");
     progress.hidden = !downloading;
@@ -503,6 +517,19 @@ async function refreshModel(download = false) {
 }
 
 $("downloadModel").onclick = () => refreshModel(true);
+$("goal").addEventListener("input", updateLearn);
+$("includeDraft").addEventListener("change", updateLearn);
+$("learnFromText").onclick = () => {
+  try {
+    const text = ($("goal").value + "\n\n" + ($("includeDraft").checked ? $("draft").value : "")).trim();
+    saveProfiles([makeProfile("My voice", [text])], 0);
+    demo = false;
+    renderVoice();
+    $("generationStatus").textContent = "Saved on this device. Apply my voice will now follow your writing; open My voice to review or delete it.";
+  } catch (error) {
+    $("generationStatus").textContent = error.message;
+  }
+};
 
 $("sampleForm").onsubmit = event => {
   event.preventDefault();
@@ -923,7 +950,7 @@ $("taskForm").onsubmit = async event => {
   event.preventDefault();
   if (generation) return;
   const context = getContext();
-  const draft = $("includeDraft").checked ? $("draft").value : "";
+  let draft = $("includeDraft").checked ? $("draft").value : "";
   if (!context.goal && !draft.trim()) {
     $("taskError").textContent = "Describe your writing task, or add a draft and choose to include it.";
     $("taskError").hidden = false;
@@ -932,7 +959,11 @@ $("taskForm").onsubmit = async event => {
   }
   $("taskError").hidden = true;
   clearBrief();
-  const identity = profile();
+  const identity = demo ? undefined : profile() ?? plainProfile;
+  if (!draft.trim() && wordCount(context.goal) >= 40) {
+    draft = context.goal;
+    context.goal = "";
+  }
   if (localWorkspace && modelState === "unsupported" && identity && !identity.demo) {
     $("generationStatus").textContent = "Local generation requires an Apple silicon Mac with macOS 14+ and 8 GB of memory. Use the brief below.";
   } else if (!localWorkspace && identity && !identity.demo && modelState !== "cached") {
@@ -985,7 +1016,7 @@ $("taskForm").onsubmit = async event => {
     baseline = $("draft").value;
     $("originalInput").value = baseline;
   }
-  $("kitText").value = voiceKit(identity, {...context,draft});
+  $("kitText").value = voiceKit(profile(), {...context,draft});
   returnContext = context.context;
   $("kitStatus").textContent = "";
   $("handoffLink").hidden = true;
