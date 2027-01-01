@@ -3,7 +3,7 @@ import {approvedPreference, compareReturned, maxDrafts, parseDraftRecord, saveDr
 import {cardLink, drawCard, readCardLink, voiceCard} from "./card.js";
 import {parsePreferences, preferenceFields, taskContext, voiceKit, workflows} from "./workflows.js";
 import {browserModel, browserModelCached, browserSupport, generateInBrowser, loadBrowserModel} from "./browser-model.js";
-import {generateLocally, localGenerationPrompt, addedFacts, missingFacts, modelPath} from "./generation.js";
+import {generateLocally, localGenerationPrompt, addedFacts, meaningFlags, missingFacts, modelPath} from "./generation.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
 
@@ -962,7 +962,8 @@ $("taskForm").onsubmit = async event => {
       const source = draft + " " + context.goal + " " + context.audience;
       const lost = missingFacts(source, text);
       const added = addedFacts(source, text);
-      const notes = [lost.length && "missing from the draft: " + lost.slice(0,5).join(", "),
+      const notes = [meaningFlags(source, text).length && "meaning may have changed: " + meaningFlags(source, text).join(", "),
+        lost.length && "missing from the draft: " + lost.slice(0,5).join(", "),
         added.length && "not in your source: " + added.slice(0,5).join(", ")].filter(Boolean);
       $("generationStatus").textContent = "Draft generated on this device. " + (notes.length ?
         "Check before sharing — " + notes.join("; ") + "." : "Review it before sharing.");

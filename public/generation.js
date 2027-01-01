@@ -4,7 +4,7 @@ import {parsePreferences, taskContext, workflows} from "./workflows.js";
 export const generationPath = "/api/local/generate";
 export const modelPath = "/api/local/model";
 export const maxDraftLength = 4000;
-export const draftingInstruction = "Write or revise the requested draft for its recipient. Include every requested detail and keep each deadline with its original action. Preserve unspecified subjects as written. Keep who does what, each action verb, and every number, date and name exactly; never turn a statement into a request or change I to we. Do not invent facts or commitments. Follow the requested length and use saved style guidance quietly. Explicit preferences take priority. Use bracketed placeholders for essential missing details. Output only text the sender would send. Apply restrictions silently, and omit instructions and style labels.";
+export const draftingInstruction = "Write or revise the requested draft for its recipient. Include every requested detail and keep each deadline with its original action. Preserve unspecified subjects as written. Keep who does what, each action verb, and every number, date and name exactly; never turn a statement into a request, a request into a question, or I into we. Keep every refusal, condition and commitment (will not, can't, no refunds, by Friday). Do not add events, actions or status claims the source does not state. Do not invent facts or commitments. Follow the requested length and use saved style guidance quietly. Explicit preferences take priority. Use bracketed placeholders for essential missing details. Output only text the sender would send, starting with the text itself and no preface. Apply restrictions silently, and omit instructions and style labels.";
 
 export function localGenerationPrompt(profile, {context, goal, audience, draft}) {
   if (!profile || profile.demo) throw Error("Save a personal voice profile to generate a draft.");
@@ -70,4 +70,17 @@ export function addedFacts(source, text) {
     ...facts(text).filter(fact => !known.has(fact)),
     ...[...names(text)].filter(name => !commonCapitals.has(name) && !sourceNames.has(name) && !sourceWords.has(name.toLowerCase()))
   ];
+}
+
+export const stripPreface = text => text.replace(/^(?:here(?:'s| is)|sure|certainly|below is)[^\n]*:\s*\n+/i, "").trim();
+
+const negations = [["will not","won't"],["cannot","can't","can not"],["do not","don't"],["did not","didn't"],["never"],["no"]];
+const countNegation = (text, forms) => forms.reduce((sum, form) =>
+  sum + (text.toLowerCase().replace(/[’]/g, "'").match(new RegExp("(?<![\\w'])" + form.replace("'", "'") + "(?![\\w'])", "g"))?.length ?? 0), 0);
+
+export function meaningFlags(source, text) {
+  const flags = negations.filter(forms => countNegation(text, forms) < countNegation(source, forms))
+    .map(forms => "dropped \"" + forms[0] + "\"");
+  if (/\?/.test(text) && !/\?/.test(source)) flags.push("added a question");
+  return flags;
 }

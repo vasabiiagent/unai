@@ -1,7 +1,7 @@
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
-import {draftingInstruction as system, generationPath, modelPath} from "../public/generation.js";
+import {draftingInstruction as system, generationPath, modelPath, stripPreface} from "../public/generation.js";
 import {createModelManager} from "./model.mjs";
 
 const host = "127.0.0.1";
@@ -96,7 +96,7 @@ export function createLocalServer({infer = fetch, model = createModelManager()} 
         }
         const text = result?.message?.content;
         if (typeof text !== "string" || !text.trim()) throw Error("Empty draft.");
-        json(response, 200, {text:text.trim()});
+        json(response, 200, {text:stripPreface(text)});
       } catch {
         if (!response.destroyed) {
           json(response, 503, {error:"The local model could not finish. Retry, shorten the task, or use the brief below."});

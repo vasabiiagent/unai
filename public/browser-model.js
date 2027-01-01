@@ -1,4 +1,4 @@
-import {draftingInstruction} from "./generation.js";
+import {draftingInstruction, stripPreface} from "./generation.js";
 
 export const browserModel = {
   id:"Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
@@ -124,7 +124,7 @@ export async function generateInBrowser(prompt, signal) {
     if (choice.finish_reason === "length") {
       throw Error("The draft hit the local output limit. Ask for a shorter piece or use the brief below.");
     }
-    const text = choice.message.content?.trim();
+    const text = stripPreface(choice.message.content ?? "");
     if (!text) throw Error("Empty draft.");
     return text;
   } finally {

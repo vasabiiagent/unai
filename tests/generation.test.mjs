@@ -117,3 +117,10 @@ test("fact checks ignore ordinals and subject lines", async () => {
   assert.deepEqual(missingFacts("Ends May 2.", "Ends May 2nd."), []);
   assert.deepEqual(addedFacts("Refund $5.", "Subject: Immediate Refund Information\n\nRefund $5."), []);
 });
+
+test("meaningFlags catches dropped commitments and new questions", async () => {
+  const {meaningFlags} = await import("../public/generation.js");
+  assert.deepEqual(meaningFlags("I need them by June 5 and will not extend the deadline.", "Could you please confirm the contracts? I need them by June 5."), ["dropped \"will not\"", "added a question"]);
+  assert.deepEqual(meaningFlags("We can't promise a replacement.", "We cannot promise a replacement."), []);
+  assert.deepEqual(meaningFlags("Call me.", "Call me."), []);
+});
