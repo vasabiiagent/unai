@@ -157,6 +157,8 @@ progress::-moz-progress-bar { background: var(--green); border-radius: 5px; }
 input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--green); flex: none; }
 .form-error { color: var(--error); padding: 0 .92rem .8rem; font-size: .85rem; }
 .generation-status:not(:empty) { padding: 0 .92rem .8rem; }
+.model-progress { display: block; width: 100%; }
+#modelSetup > :not(:first-child) { margin-top: .55rem; }
 .subpanel { margin-top: 1rem; padding: .95rem; }
 .subpanel > .heading-row + textarea { margin-top: .65rem; }
 .subpanel > textarea + .heading-row { margin-top: .55rem; }

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import {once} from "node:events";
 import test from "node:test";
 import {makeProfile, parseProfile} from "../public/core.js";
-import {generationPath, localGenerationPrompt} from "../public/generation.js";
+import {generationPath, localGenerationPrompt, modelPath} from "../public/generation.js";
 import {approvedPreference} from "../public/revision.js";
 import {createLocalServer} from "../scripts/local.mjs";
+import {createModelManager} from "../scripts/model.mjs";
 
 test("local generation uses restored voice patterns and scoped approved preferences", () => {
   const sample = "I marked the first door. Can you check the hinge? We can meet on Friday. ".repeat(9);
@@ -33,9 +34,19 @@ test("local generation uses restored voice patterns and scoped approved preferen
 test("loopback bridge checks browser origin and returns only valid model output", async t => {
   const requests = [];
   let result = {choices:[{message:{content:" A local draft. "},finish_reason:"stop"}]};
-  const server = createLocalServer(async (url, options) => {
-    requests.push({url, options});
-    return Response.json(result);
+  let installs = 0;
+  const model = {
+    status:() => ({state:installs ? "downloading" : "missing"}),
+    begin:() => ++installs === 1,
+    connection:() => ({url:"http://127.0.0.1:8081/v1/chat/completions", key:"test-key"}),
+    close:() => {}
+  };
+  const server = createLocalServer({
+    model,
+    infer:async (url, options) => {
+      requests.push({url, options});
+      return Response.json(result);
+    }
   });
   t.after(() => server.close());
   server.listen(0,"127.0.0.1");
@@ -44,6 +55,14 @@ test("loopback bridge checks browser origin and returns only valid model output"
   const submit = (body, from = origin) => fetch(origin + generationPath, {
     method:"POST", headers:{Origin:from, "Content-Type":"application/json"}, body:JSON.stringify(body)
   });
+  const setup = from => fetch(origin + modelPath, {
+    method:"POST", headers:{Origin:from, "Content-Type":"application/json"}, body:"{}"
+  });
+  assert.deepEqual(await (await fetch(origin + modelPath)).json(),{state:"missing"});
+  assert.equal((await setup("https://example.test")).status,403);
+  assert.equal(installs,0);
+  assert.equal((await setup(origin)).status,202);
+  assert.deepEqual(await (await fetch(origin + modelPath)).json(),{state:"downloading"});
   assert.equal((await submit({prompt:"private"}, "https://example.test")).status,403);
   assert.equal((await submit({prompt:"x".repeat(32_001)})).status,413);
   assert.equal((await submit({prompt:""})).status,400);
@@ -51,10 +70,18 @@ test("loopback bridge checks browser origin and returns only valid model output"
   assert.deepEqual(await (await submit({prompt:"Write a short note."})).json(), {text:"A local draft."});
   assert.equal(requests[0].url,"http://127.0.0.1:8081/v1/chat/completions");
   assert.equal(requests[0].options.redirect,"error");
+  assert.equal(requests[0].options.headers.Authorization,"Bearer test-key");
   assert.match(JSON.parse(requests[0].options.body).messages[1].content,/short note/);
   result = {choices:[{message:{content:"Partial"},finish_reason:"length"}]};
   assert.equal((await submit({prompt:"Write a short note."})).status,422);
   result = {choices:[]};
   assert.equal((await submit({prompt:"Write a short note."})).status,503);
   assert.equal((await fetch(origin + "/api/invoice")).status,404);
+});
+
+test("unsupported hardware cannot download or start a model", async () => {
+  const model = createModelManager({supported:false});
+  assert.deepEqual(await model.status(),{state:"unsupported"});
+  assert.equal(model.begin(),false);
+  await assert.rejects(model.connection(),/Apple silicon/);
 });

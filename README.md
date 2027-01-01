@@ -20,24 +20,32 @@ UNAI turns writing samples and explicitly approved preferences into a portable v
 
 ## Quickstart
 
-Requires Node.js 20.3+ and a local [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b8157) build with `llama-server`. Download the [Qwen2.5-1.5B-Instruct Q4_K_M weights](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf) once (about 1.1 GB, Apache-2.0). Keep the executable and weights outside the repository.
-
-Start the model in one terminal and UNAI in another:
-
-```sh
-llama-server -m /path/to/qwen2.5-1.5b-instruct-q4_k_m.gguf --host 127.0.0.1 --port 8081 --ctx-size 8192 --parallel 1 --no-webui --log-disable
-```
+Run the Mac preview from a local checkout:
 
 ```sh
 npm run dev
 ```
 
-Open [127.0.0.1:8787](http://127.0.0.1:8787/) in the browser that holds your saved profile. Profiles are scoped to the exact browser origin. Open the same hostname and port used before, or import an exported profile from **My voice**.
+Open [127.0.0.1:8787](http://127.0.0.1:8787/) in Chrome. If you already have a saved profile, open the exact browser origin that holds it or import the exported profile from **My voice**.
 
 1. Paste at least 100 words of your writing and select **Find my voice**. Returning visits start in the task composer.
-2. Enter a task and select **Apply my voice**. The generated text opens in the editor for review, editing, and optional saving.
+2. Enter a task and select **Apply my voice**. On a configured Mac, the result opens in the editor for review, editing, and optional saving.
 
-For revisions, add a draft and select **Include my draft in this task**. Local generation accepts up to 4,000 draft characters and produces up to 512 tokens per request. Request a shorter piece if the response hits that limit. The workspace offers a portable brief when local inference is unavailable. The [public beta](https://unai.mehrad-connect.workers.dev/) uses manual handoff.
+### Local model setup
+
+The Mac preview requires Apple silicon, macOS 14+, native arm64 Node.js 20.3+, 8 GB of memory, and about 2 GB of free disk space. Genesis bundles no weights. Select **Download model and runtime** to consent to a 1.15 GB download of [llama.cpp b8157](https://github.com/ggml-org/llama.cpp/releases/tag/b8157) and [Qwen2.5-1.5B-Instruct Q4_K_M weights](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf) (Apache-2.0 weights). UNAI shows byte progress, verifies both SHA-256 digests, and reuses the files in `~/Library/Application Support/UNAI/Genesis`. After an interruption, reopen the preview and select **Resume or retry download**. Generation starts the cached runner automatically on the first task.
+
+If you already downloaded these exact files, import them with `npm run model:import -- /path/to/llama-b8157.tar.gz /path/to/model.gguf`. Copyable voice briefs work during setup and on unsupported devices. The [public beta](https://unai.mehrad-connect.workers.dev/) provides manual handoff.
+
+To revise, add a draft and select **Include my draft in this task**. Local generation accepts up to 4,000 draft characters and produces up to 512 tokens per request. Review generated text before sharing.
+
+### Release candidate measurements
+
+On an Apple M2 Mac mini with 8 GB of memory and macOS 26.0.1, five short synthetic writing tasks produced editable drafts through the real loopback service. The first request took **9.05 s** from a cached, stopped model and included verification and startup. Four warm requests took **0.48–0.88 s**. These measurements exclude the first download and represent one run on one Mac.
+
+Both project updates and the handoff revision preserved all supplied schedule, owner, and host details. The email kept both deadlines and added an unsupported description of the draft. The supplier recap kept the quantities and date but changed an availability question into a deadline and repeated a restriction. The same project update averaged **7.3 words per sentence** with the concise profile and **9.7** with the analytical profile, against source averages of 7.1 and 23.8. Voice settings influenced the result, with limited separation on this short task.
+
+The browser resumed a partially downloaded real model, verified it, and reused it after restart. A separate Chrome check using an existing saved voice produced a client update and retained the review time and feedback deadline. Chrome desktop at 1280 px and mobile emulation at 393 and 320 px had no horizontal overflow in the checked flows. A simulated unsupported device completed the copyable-brief flow. Clean downloads on other Macs, physical mobile devices, and broader writing quality remain to be tested.
 
 ## How it works
 
@@ -76,7 +84,7 @@ Analysis describes observable writing patterns. The heuristics are English-orien
 
 Samples are discarded after successful analysis. UNAI stores measured patterns and preferences locally. Full draft text, audience and goal are stored only when you save a draft. A captured original stays in memory unless it is already a saved draft version. Approved notes contain the wording you approve and summary statistics, with up to 24 notes per profile. A brief includes up to three relevant notes, with format-specific preferences first. Returned text stays in memory unless you use it as a draft and save. Profile exports contain saved preferences and notes, so review them before sharing.
 
-Voice Cards contain a theme, descriptive statistics and sample size. The profile name is off by default, and cards never include writing samples, drafts, preferences or approved notes. Copy-link puts card data in the URL fragment, which the browser uses to render the card locally. Anyone with the link can read the data it contains. Draft analysis and exports make no external requests. Local generation sends the task and selected writing guidance over loopback to llama.cpp. UNAI adds no model prompt logs, analytics, or automatic upload. The model receives draft text only when you choose to include it.
+Voice Cards contain a theme, descriptive statistics and sample size. The profile name is off by default, and cards never include writing samples, drafts, preferences or approved notes. Copy-link puts card data in the URL fragment, which the browser uses to render the card locally. Anyone with the link can read the data it contains. Draft analysis and exports make no external requests. Local generation sends the task and selected writing guidance over loopback to llama.cpp. The setup downloads assets from the model publishers. Prompts stay on loopback and UNAI adds no prompt logs or analytics. The model receives draft text only when you choose to include it.
 
 ## Free core and planned memberships
 
@@ -96,7 +104,7 @@ npm test
 
 Tests cover profile analysis, card privacy, local generation request handling, contextual briefs, revision history, and simulated payment safeguards. Node.js 24 runs the simulated SQLite checkout test as well.
 
-Cloudflare Workers still serves `public/` with the existing `wrangler.jsonc` and `worker.mjs`. The product runs without invoking its payment endpoints. This release is for local review and requires explicit approval before deployment.
+Cloudflare Workers still serves `public/` with the existing `wrangler.jsonc` and `worker.mjs`. The product runs without invoking its payment endpoints. The [Cloudflare release plan](docs/cloudflare-release.md) covers branch triggers, release checks, and rollback. Checkout is closed in the Genesis Worker.
 
 ## Roadmap
 

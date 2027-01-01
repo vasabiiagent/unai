@@ -2,6 +2,7 @@ import {memoryBrief} from "./revision.js";
 import {parsePreferences, taskContext, workflows} from "./workflows.js";
 
 export const generationPath = "/api/local/generate";
+export const modelPath = "/api/local/model";
 export const maxDraftLength = 4000;
 
 export function localGenerationPrompt(profile, {context, goal, audience, draft}) {
@@ -38,7 +39,7 @@ export async function generateLocally(prompt, signal) {
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({prompt}),
     redirect:"error",
-    signal:AbortSignal.any([signal, AbortSignal.timeout(95_000)])
+    signal:AbortSignal.any([signal, AbortSignal.timeout(130_000)])
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || typeof result?.text !== "string" || !result.text.trim()) {

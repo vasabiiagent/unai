@@ -2,7 +2,7 @@ import {analyze, compare, makeProfile, maxSamples, metrics, minimumSampleWords, 
 import {approvedPreference, compareReturned, maxDrafts, parseDraftRecord, saveDraftVersion} from "./revision.js";
 import {cardLink, drawCard, readCardLink, voiceCard} from "./card.js";
 import {parsePreferences, preferenceFields, taskContext, voiceKit, workflows} from "./workflows.js";
-import {generateLocally, localGenerationPrompt} from "./generation.js";
+import {generateLocally, localGenerationPrompt, modelPath} from "./generation.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
 
@@ -88,6 +88,8 @@ let sampleId = 0;
 let draftFrame;
 let revisionFrame;
 let generation;
+let modelState;
+let modelPoll;
 const localWorkspace = ["127.0.0.1","localhost"].includes(location.hostname) && location.protocol === "http:";
 const profile = () => demo ? exampleProfile : profiles[selected];
 const planLimit = () => {
@@ -414,7 +416,51 @@ function renderVoice() {
       value.name === "My voice" ? "Your voice is ready to use." : "Using “" + value.name + "”");
   }
   renderDraft();
+  refreshModel();
 }
+
+async function refreshModel(download = false) {
+  clearTimeout(modelPoll);
+  if (!localWorkspace || !profile() || profile().demo) {
+    $("modelSetup").hidden = true;
+    return;
+  }
+  const button = $("downloadModel");
+  if (download) button.disabled = true;
+  try {
+    const request = download ? {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"} : {};
+    const response = await fetch(modelPath, {...request, redirect:"error", signal:AbortSignal.timeout(5_000)});
+    const info = await response.json();
+    if (modelState === "downloading" && info.state === "cached" && !generation) {
+      $("generationStatus").textContent = "Download verified. Apply my voice to write locally.";
+    }
+    modelState = info.state;
+    const downloading = info.state === "downloading";
+    const setup = ["missing","downloading","error"].includes(info.state);
+    $("modelSetup").hidden = !setup || !profile() || profile().demo;
+    $("modelConsent").hidden = downloading;
+    const progress = $("modelProgress");
+    progress.hidden = !downloading;
+    if (downloading) {
+      progress.max = info.total;
+      progress.value = info.received;
+    }
+    const percent = info.total ? Math.floor(info.received / info.total * 100) : 0;
+    const status = downloading ? percent === 100 ? "Verifying files…" : "Downloading… " + percent + "%" :
+      info.error || (percent > 0 && percent < 100 ? percent + "% already downloaded." : "");
+    if ($("modelStatus").textContent !== status) $("modelStatus").textContent = status;
+    button.hidden = downloading;
+    button.textContent = info.state === "error" || percent > 0 ?
+      "Resume or retry download" : "Download model and runtime";
+    if (downloading) modelPoll = setTimeout(refreshModel,700);
+  } catch {
+    if (download) $("modelStatus").textContent = "Could not start setup. Please try again.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("downloadModel").onclick = () => refreshModel(true);
 
 $("sampleForm").onsubmit = event => {
   event.preventDefault();
@@ -845,7 +891,9 @@ $("taskForm").onsubmit = async event => {
   $("taskError").hidden = true;
   clearBrief();
   const identity = profile();
-  if (localWorkspace && identity && !identity.demo) {
+  if (localWorkspace && modelState === "unsupported" && identity && !identity.demo) {
+    $("generationStatus").textContent = "Local generation requires an Apple silicon Mac with macOS 14+ and 8 GB of memory. Use the brief below.";
+  } else if (localWorkspace && identity && !identity.demo) {
     const request = new AbortController();
     generation = request;
     $("previewKit").disabled = true;
@@ -869,6 +917,7 @@ $("taskForm").onsubmit = async event => {
       if (generation !== request) return;
       $("generationStatus").textContent = error instanceof TypeError || error.name === "TimeoutError" ?
         "Local generation is unavailable. Use the brief below." : error.message;
+      refreshModel();
     } finally {
       if (!generation || generation === request) {
         generation = null;

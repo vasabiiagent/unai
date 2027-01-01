@@ -92,6 +92,13 @@
         <p id="taskError" class="form-error" role="alert" hidden></p>
         <p id="generationStatus" role="status" class="generation-status small muted"></p>
       </form>
+      <section id="modelSetup" class="subpanel" aria-labelledby="modelSetupTitle" hidden>
+        <h2 id="modelSetupTitle">Set up local generation</h2>
+        <p id="modelConsent" class="small muted">Download 1.15 GB from GitHub and Hugging Face to store the model and runtime on this Mac. Allow about 2 GB of free disk space. You can use voice briefs without downloading.</p>
+        <progress id="modelProgress" class="model-progress" aria-label="Local model download" hidden></progress>
+        <p id="modelStatus" class="small muted" role="status"></p>
+        <button id="downloadModel" class="quiet" type="button">Download model and runtime</button>
+      </section>
       <section id="kitResult" class="subpanel brief-result" aria-labelledby="kitTitle" hidden>
         <div class="heading-row">
           <h2 id="kitTitle" tabindex="-1">Your brief is ready</h2>
