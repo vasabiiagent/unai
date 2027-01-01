@@ -1,37 +1,120 @@
 import {parseProfile} from "./core.js";
 
-export const productUrl="https://unai.mehrad-connect.workers.dev/";
-export function voiceCard(profile,includeName=false){
-  const p=parseProfile(profile), m=p.metrics;
-  const sentence=m.sentenceLength<=12?"Shorter sentences":m.sentenceLength<=23?"Mid-length sentences":"Longer sentences";
+export const productUrl = "https://unai.mehrad-connect.workers.dev/";
+export const cardThemes = {
+  orchid: {label:"Orchid", background:"#241747", accent:"#d9c4ff", line:"#9374be"},
+  moss: {label:"Moss", background:"#143528", accent:"#bfefad", line:"#649876"},
+  ember: {label:"Ember", background:"#411e25", accent:"#ffbfae", line:"#aa7074"}
+};
+const labels = ["Words per sentence","Commas per 100 words","Words per paragraph"];
+const format = new Intl.NumberFormat("en-US");
+
+function buildCard({name, values, sampleSize, demo, theme}) {
+  const sentence = values[0] <= 12 ? "Shorter sentences" :
+    values[0] <= 23 ? "Mid-length sentences" : "Longer sentences";
   return {
-    name:p.demo?"Demo writing sample":includeName?p.name:"My writing voice",
-    headline:sentence,
-    facts:[
-      ["Words per sentence",m.sentenceLength.toFixed(1)],
-      ["Commas per 100 words",m.commas.toFixed(1)],
-      ["Words per paragraph",m.paragraphLength.toFixed(1)]
-    ],
-    sampleSize:p.words,
-    demo:p.demo===true,
+    name: demo ? "Demo writing sample" : name || "My writing voice",
+    headline: sentence,
+    facts: labels.map((label, i) => [label, Number(values[i]).toFixed(1)]),
+    sampleSize, demo: demo === true,
+    theme: Object.hasOwn(cardThemes, theme) ? theme : "orchid",
     disclaimer:"Descriptive writing statistics, not a personality or authorship assessment.",
     url:productUrl
   };
 }
-export function shareText(card){
-  return (card.demo?"I tried UNAI’s demo writing sample. ":"I explored my writing style with UNAI. ")+card.headline.toLowerCase()+" · "+card.facts[0][1]+" words per sentence. Create your own free Voice Card: "+card.url;
+
+export function voiceCard(profile, includeName = false, theme = "orchid") {
+  const p = parseProfile(profile), m = p.metrics;
+  return buildCard({
+    name: includeName ? p.name : "",
+    values: [m.sentenceLength,m.commas,m.paragraphLength].map(n => Number(n.toFixed(1))),
+    sampleSize: p.words, demo: p.demo, theme
+  });
 }
-export function drawCard(canvas,card){
-  canvas.width=1200;canvas.height=1200;
-  const c=canvas.getContext("2d");if(!c)throw Error("Image export unavailable.");
-  c.fillStyle="#101413";c.fillRect(0,0,1200,1200);
-  const grad=c.createLinearGradient(650,0,1200,700);grad.addColorStop(0,"#25382a");grad.addColorStop(1,"#101413");c.fillStyle=grad;c.fillRect(720,0,480,1200);
-  c.fillStyle="#c8f89d";c.font="bold 80px system-ui";c.fillText("unai.",72,122);
-  c.fillStyle="#a5b1a6";c.font="600 27px system-ui";c.fillText("YOUR VOICE CARD",76,196);
-  const fit=(str,max,start)=>{let size=start;do{c.font="bold "+size+"px system-ui";if(c.measureText(str).width<=max)break;size-=2;}while(size>24);};
-  c.fillStyle="#f5f8ee";fit(card.name,1040,62);c.fillText(card.name,76,290);
-  c.fillStyle="#c8f89d";fit(card.headline,1040,57);c.fillText(card.headline,76,372);
-  card.facts.forEach(([label,value],i)=>{const y=475+i*165;c.strokeStyle="#425447";c.lineWidth=2;c.strokeRect(76,y,1048,138);c.fillStyle="#a5b1a6";c.font="32px system-ui";c.fillText(label,105,y+56);c.fillStyle="#f5f8ee";c.font="bold 45px system-ui";c.fillText(value,105,y+111);});
-  c.fillStyle="#a5b1a6";c.font="25px system-ui";c.fillText("Based on "+card.sampleSize.toLocaleString("en-US")+" sample words.",76,1040);c.font="20px system-ui";c.fillText(card.disclaimer,76,1080);
-  c.fillStyle="#c8f89d";c.font="600 25px system-ui";c.fillText(card.url.replace("https://",""),76,1140);
+
+export function cardLink(card, base = productUrl) {
+  const url = new URL(base);
+  url.search = "";
+  const name = card.demo || card.name === "My writing voice" ? "" : card.name;
+  const data = [1, card.theme, card.demo, name, card.sampleSize, ...card.facts.map(([, value]) => Number(value))];
+  url.hash = "card=" + encodeURIComponent(JSON.stringify(data));
+  return url.href;
+}
+
+export function readCardLink(hash) {
+  if (!hash.startsWith("#card=") || hash.length > 1600) return null;
+  try {
+    const data = JSON.parse(decodeURIComponent(hash.slice(6)));
+    if (!Array.isArray(data) || data.length !== 8) return null;
+    const [version, theme, demo, name, sampleSize, ...values] = data;
+    if (version !== 1 || typeof theme !== "string" || !Object.hasOwn(cardThemes, theme) ||
+        typeof demo !== "boolean" || typeof name !== "string" || name.length > 60 ||
+        !Number.isSafeInteger(sampleSize) || sampleSize < 100 ||
+        values.some(value => !Number.isFinite(value) || value < 0 || value > sampleSize * 100)) return null;
+    return buildCard({name, values, sampleSize, demo, theme});
+  } catch {
+    return null;
+  }
+}
+
+export function shareText(card) {
+  const intro = card.demo ? "I tried UNAI’s demo writing sample." : "I explored my writing style with UNAI.";
+  return intro + " " + card.headline.toLowerCase() + " · " + card.facts[0][1] +
+    " words per sentence. Create your own free Voice Card: " + card.url;
+}
+
+export function drawCard(canvas, card) {
+  canvas.width = 1200;
+  canvas.height = 1200;
+  const c = canvas.getContext("2d");
+  if (!c) throw Error("Image export unavailable.");
+  const {background, accent, line} = cardThemes[card.theme] ?? cardThemes.orchid;
+  c.fillStyle = background;
+  c.fillRect(0, 0, 1200, 1200);
+  const gradient = c.createLinearGradient(0, 1100, 1150, 0);
+  gradient.addColorStop(0, "#171323");
+  gradient.addColorStop(1, background);
+  c.fillStyle = gradient;
+  c.fillRect(0, 0, 1200, 1200);
+  c.strokeStyle = line;
+  c.lineWidth = 2;
+  c.strokeRect(46, 46, 1108, 1108);
+  if (c.beginPath) {
+    c.globalAlpha = .35;
+    for (let i = 0; i < 14; i++) {
+      c.beginPath();
+      c.ellipse(930, 240, 285, 110, -.9 + i * .12, 0, 2 * Math.PI);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+  c.fillStyle = accent;
+  c.font = "bold 75px system-ui";
+  c.fillText("unai.", 94, 151);
+  c.font = "600 26px system-ui";
+  c.fillText("V O I C E   C A R D", 98, 251);
+  c.fillStyle = "#fff9ff";
+  c.font = "82px Georgia";
+  c.fillText(card.headline, 94, 393, 1010);
+  c.fillStyle = accent;
+  c.font = "38px system-ui";
+  c.fillText(card.name, 98, 480, 1000);
+  card.facts.forEach(([label, value], i) => {
+    const y = 596 + i * 111;
+    c.strokeStyle = line;
+    c.fillStyle = accent;
+    c.fillRect(98, y + 51, 1004, 1);
+    c.font = "32px system-ui";
+    c.fillText(label, 98, y + 20);
+    c.fillStyle = "#fff9ff";
+    c.font = "bold 42px system-ui";
+    c.fillText(value, 880, y + 22, 218);
+  });
+  c.fillStyle = accent;
+  c.font = "25px system-ui";
+  c.fillText("Based on " + format.format(card.sampleSize) + " sample words", 98, 966);
+  c.font = "22px system-ui";
+  c.fillText(card.disclaimer, 98, 1006);
+  c.font = "600 24px system-ui";
+  c.fillText("Make your own at " + card.url.replace("https://", ""), 98, 1085);
 }

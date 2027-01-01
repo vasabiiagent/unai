@@ -1,38 +1,274 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Discover your writing identity, create a personal Voice Card, and take your style into any writing tool.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta property="og:title" content="UNAI — Your voice, everywhere."><meta property="og:description" content="Create a free personal Voice Card. Private, open-source writing identity studio.">
-<title>UNAI — Your voice, everywhere.</title>
-<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css">
-<script type="module" src="app.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Build a private writing profile, create a shareable Voice Card and take your style into any writing tool.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta property="og:title" content="UNAI · Writing workspace">
+  <meta property="og:description" content="Discover your writing style and create a free Voice Card with UNAI.">
+  <title>UNAI · Writing workspace</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
 </head>
 <body>
-<header class="topbar"><a class="wordmark" href="#discover" aria-label="UNAI home">unai<span>.</span></a><nav aria-label="Main"><a href="#discover" data-route="discover">Discover</a><a href="#voice" data-route="voice">My voice</a><a href="#studio" data-route="studio">Write</a><a href="#library" data-route="library">Library</a><a href="#pricing" data-route="pricing">Plans</a></nav><a class="source" href="https://github.com/vasabiiagent/unai" target="_blank" rel="noopener noreferrer">GitHub ↗</a></header>
-<main>
-<section id="discover" data-view class="discover">
-<div class="intro"><span class="local"><i></i> On-device · Free beta</span><h1>There's only<br>one <em>you.</em></h1><p>Discover what makes your writing yours. Build a voice profile, then take it into the tools you already use.</p></div>
-<div class="panel composer"><div class="panel-top"><label for="sample">A sample of your own writing</label><span id="sampleCount" aria-live="polite">0 / 100 words</span></div><textarea id="sample" placeholder="Paste a post, email or article you've written…" aria-label="Writing sample" maxlength="100000"></textarea><div class="composer-name"><label for="profileName">Profile name (optional)</label><input id="profileName" placeholder="My voice" maxlength="60"></div><div class="panel-bottom"><div class="actions"><button id="sampleExample" class="text-btn">Try demo sample</button><button id="clearSample" class="text-btn">Clear</button></div><button id="buildProfile" class="primary">Discover my voice →</button></div></div>
-<p class="small muted center">No account or API key. Only extracted statistics are stored locally after you create a profile. No text is uploaded.</p>
-<div class="center"><a class="text-btn" href="#studio">Skip to writing studio</a></div>
-</section>
-<section id="voice" data-view hidden>
-<div class="section-title"><div><p class="eyebrow">YOUR WRITING IDENTITY</p><h2>Make it yours.</h2></div><a href="#discover" class="outline">New profile</a></div>
-<div class="voice-grid"><article class="panel card-panel"><div id="voiceEmpty" class="empty-card"><h3>Your Voice Card starts here.</h3><p>Build a profile from at least 100 words of your writing.</p><a class="primary" href="#discover">Discover my voice</a></div><div id="voiceResult" hidden><div class="voice-card"><div class="card-top"><span class="wordmark">unai<span>.</span></span><span class="eyebrow">VOICE CARD</span></div><p id="cardName" class="card-name">My writing voice</p><h3 id="cardHeadline"></h3><div id="cardFacts" class="card-facts"></div><p id="cardSample" class="tiny muted"></p><p class="tiny muted">Descriptive sample statistics, not a personality or authorship assessment.</p><div class="card-url">unai.mehrad-connect.workers.dev</div></div><div class="card-actions"><label class="check"><input type="checkbox" id="includeName"> Include profile name on card</label><div class="actions wrap"><button id="downloadCard" class="primary">Download card PNG</button><button id="shareCard" class="outline">Copy share text</button></div><p class="tiny muted">No raw writing sample is included in the exported card.</p></div><a href="#studio" class="primary full card-cta">Write with this voice →</a></div></article>
-<article class="panel profile"><h3>Saved profiles</h3><label for="profileSelect">Current profile</label><select id="profileSelect"><option value="">No profile selected</option></select><p class="small muted">Keep your own writing statistics and preferences on this device. The free beta includes one profile.</p><div class="actions wrap"><button id="export" class="outline">Export JSON</button><button id="importButton" class="outline">Import JSON</button><input id="importFile" type="file" accept=".json,application/json" hidden><button id="deleteProfile" class="text-btn">Delete profile</button></div><div class="divider"></div><h3>Writing preferences</h3><label for="voiceNotes">What should your writing tool remember?</label><textarea id="voiceNotes" maxlength="1000" placeholder="Keep short paragraphs. Avoid buzzwords. Use my real examples."></textarea><div class="actions"><button id="saveNotes" class="outline">Save preferences</button><span id="notesStatus" class="tiny muted"></span></div><p class="tiny muted">Only preferences you explicitly save are retained. Profile JSON includes these preferences; the public card does not.</p><div class="divider"></div><h3>Approved revision notes</h3><div id="memoryList" class="memory-list"></div><p class="tiny muted">Only notes you explicitly approve appear here. No raw drafts are stored in voice memory.</p></article></div>
-</section>
-<section id="studio" data-view class="studio" hidden>
-<div class="section-title"><div><p class="eyebrow">WRITING STUDIO</p><h2>Write like yourself.</h2></div><span class="status" id="planStatus">Free beta</span></div>
-<div class="workbench"><div class="editor panel"><div class="panel-top"><span>Your draft</span><button class="text-btn" id="example">Try example</button></div><textarea id="draft" aria-label="Your draft" placeholder="Paste or type your draft here…" spellcheck="true" maxlength="100000"></textarea><div class="panel-bottom"><span id="counts">0 words · 0 sentences</span><div class="actions wrap"><button id="undo" class="text-btn" disabled>Undo</button><button id="copy" class="outline">Copy draft</button><button id="downloadDraft" class="text-btn">Download text</button><button id="saveDraft" class="outline">Save locally</button></div></div></div><aside class="panel results"><div class="panel-top"><span>Style review</span><span class="live">LIVE</span></div><div class="stat"><strong id="issueCount">0</strong><span>observations</span></div><p class="muted small">Not an AI detector. Choose the edits that fit your intent.</p><div id="issues" aria-live="polite"></div><div class="panel-bottom"><label><input id="dashOption" type="checkbox"> Replace em dashes with commas</label></div><button id="clean" class="primary full">Apply selected cleanup</button><p class="muted tiny">Also normalizes repeated spaces. Review every edit.</p></aside></div>
-<div class="panel revision lower"><div class="section-title compact"><div><h3>Before &amp; after</h3><p class="small muted">Keep a temporary starting point, edit your draft or paste an AI revision, then compare actual writing patterns.</p></div><div class="actions wrap"><button id="setBaseline" class="outline">Set starting draft</button><button id="clearBaseline" class="text-btn" disabled>Clear</button></div></div><p id="baselineState" class="small muted">No starting draft captured.</p><div id="revisionResult" hidden><div id="revisionStats"></div><details><summary>View original draft</summary><pre id="baselineText"></pre></details><div class="revision-memory"><label for="feedbackNote">What did you prefer about the revised version?</label><textarea id="feedbackNote" maxlength="500" placeholder="I prefer concrete examples and a shorter opening."></textarea><button id="rememberRevision" class="primary">Remember approved revision</button><p class="tiny muted">Saves only your note, context and summary statistics in the current voice profile. It does not train a model or store your original draft.</p></div></div></div><div class="voice-grid lower"><div class="panel profile"><div class="panel-top"><span>Compare with your voice</span><span id="profileBadge" class="tag">No profile</span></div><div id="comparison" class="profile-empty">Create a profile to compare your writing.</div><a href="#voice" class="text-btn">Manage your voice</a></div><div class="panel profile"><h3>Take your voice to AI</h3><p class="small muted">Create a brief for the writing tool you already use. No model is connected here; paste the brief into your own tool.</p><label for="writingContext">Writing context</label><select id="writingContext"><option value="general">General writing</option><option value="social">Social post</option><option value="email">Email</option><option value="article">Article</option></select><label class="check"><input id="includeDraft" type="checkbox"> Include my current draft in the copied brief</label><button id="agent" class="primary full">Copy editing brief</button><p class="tiny muted">Review the content before sharing with an external AI service.</p></div></div></section>
-<section id="library" data-view hidden><div class="section-title"><div><p class="eyebrow">YOUR LOCAL LIBRARY</p><h2>Keep your work.</h2></div><a href="#studio" class="primary">Open studio</a></div><div class="panel profile"><p class="small muted">Only drafts you explicitly save are stored on this device. No account or synchronization. On a shared computer, remove saved drafts when done.</p><div id="libraryList"></div></div></section>
-<section id="pricing" data-view hidden><div class="section-title"><div><p class="eyebrow">MEMBERSHIP</p><h2>Keep your voice.</h2></div><p class="muted small">Planned paid memberships · checkout closed</p></div>
-<div class="plans"><article class="panel plan"><p class="plan-name">FREE BETA</p><h3>$0</h3><ul><li>One voice profile</li><li>Downloadable Voice Card</li><li>Local draft review</li><li>Saved writing preferences</li><li>Portable editing brief</li></ul><a href="#discover" class="primary full">Create free profile</a></article><article class="panel plan"><p class="plan-name">PERSONAL</p><h3>$9<span>/month</span></h3><ul><li>Everything in Free</li><li>Up to 3 profiles</li><li>Supports ongoing development</li></ul><button class="outline full" data-plan="personal">Coming soon</button></article><article class="panel plan featured"><p class="plan-name">PROFESSIONAL</p><h3>$29<span>/month</span></h3><ul><li>Everything in Personal</li><li>Up to 10 profiles</li><li>Organize multiple writing voices</li><li>Supports ongoing development</li></ul><button class="outline full" data-plan="professional">Coming soon</button></article></div>
-<div class="activation panel"><div><h3>Already a member?</h3><p class="muted small">Existing signed activation codes can be used here.</p></div><form id="activateForm"><input aria-label="Activation code" id="licenseToken" autocomplete="off" placeholder="Paste activation code" required><button class="outline" type="submit">Activate</button></form><button id="forgetLicense" class="text-btn">Remove activation from this device</button></div><p class="muted small">No payments are accepted during the free beta. MIT source; feature controls can be changed in forks. No automatic AI rewriting or detector guarantees.</p></section>
-<div class="notice" id="message" aria-live="polite"></div>
-</main><footer><span>UNAI · Open source under MIT</span><span>Private by design. Local writing tools.</span><button class="text-btn" id="reset">Clear local app data</button></footer>
-<dialog id="saveDialog"><div class="dialog-head"><h2>Save locally</h2><button id="closeSave" class="text-btn" aria-label="Close save dialog">✕</button></div><p class="small muted">The complete text will be stored on this browser, not uploaded.</p><label for="draftTitle">Draft title</label><input id="draftTitle" maxlength="80" placeholder="My draft" class="checkout-field"><button id="confirmSave" class="primary full">Save draft</button></dialog>
-<dialog id="checkout"><div class="dialog-head"><h2 id="checkoutTitle">Membership</h2><button id="close" class="text-btn" aria-label="Close checkout">✕</button></div><div id="checkoutBody"></div></dialog>
-</body></html>
+  <a class="skip" href="#main">Skip to workspace</a>
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="wordmark" id="home" href="./" aria-label="UNAI workspace"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>unai</a>
+      <div class="header-tools">
+        <button id="openProfile" class="header-button" type="button" hidden>My voice</button>
+        <button id="openLibrary" class="header-button" type="button" hidden>Drafts</button>
+        <button id="openMenu" class="icon-button menu-trigger" type="button" aria-label="More options" aria-haspopup="dialog">···</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="workspace" tabindex="-1">
+    <section id="samples" aria-labelledby="samplesTitle">
+      <div class="intro">
+        <h1 id="samplesTitle" tabindex="-1">Find your writing voice</h1>
+        <p id="sampleHelp">Paste 100 words you’ve written. A message, post, or rough draft works.</p>
+      </div>
+      <form id="sampleForm" class="composer">
+        <div id="sampleList"></div>
+        <details id="sampleOptions" class="inline-details">
+          <summary>Sample options</summary>
+          <div class="details-body">
+            <div class="actions">
+              <button id="addSample" type="button" class="text-btn">+ Add a sample</button>
+              <button id="clearSample" type="button" class="text-btn">Clear samples</button>
+            </div>
+            <label for="profileName">Profile name <span class="muted">(optional)</span></label>
+            <input id="profileName" maxlength="60" placeholder="My voice" autocomplete="off" spellcheck="false">
+            <div id="profileModeRow" hidden><label for="profileMode">Save to</label><select id="profileMode"></select></div>
+          </div>
+        </details>
+        <div class="composer-foot">
+          <div class="sample-meter"><span id="sampleCount" class="counter">0 / 100 words</span><progress id="sampleProgress" max="100" value="0" aria-label="Words toward the 100-word minimum"></progress></div>
+          <button id="buildProfile" class="primary" type="submit">Find my voice <span aria-hidden="true">→</span></button>
+        </div>
+        <p id="sampleError" class="form-error" role="alert" hidden></p>
+      </form>
+      <div class="under-composer">
+        <p class="privacy"><span class="lock" aria-hidden="true"></span> Your writing stays on this device.</p>
+        <div class="actions"><button id="heroDemo" class="text-btn" type="button">Try an example</button><button id="backToStudio" class="text-btn" type="button" hidden>Back to writing</button></div>
+      </div>
+    </section>
+
+    <section id="studio" aria-labelledby="studioTitle" hidden>
+      <div class="intro">
+        <h1 id="studioTitle" tabindex="-1">What are you writing?</h1>
+        <p id="kitProfile"></p>
+      </div>
+      <div id="voiceSignal" class="voice-signal" hidden>
+        <div><p id="voiceSignalTitle" class="voice-signal-title"></p><p id="voiceSignalFact" class="small muted"></p></div>
+        <button id="openShare" class="quiet" type="button">Voice Card</button>
+      </div>
+      <form id="taskForm" class="composer">
+        <div class="input-body">
+          <label for="goal">Writing task</label>
+          <textarea id="goal" class="main-input task-input" rows="3" maxlength="1000" spellcheck="false" autocomplete="off" placeholder="e.g. Write an email asking a client for feedback on a first draft."></textarea>
+        </div>
+        <details id="taskDetails" class="inline-details"><summary>Task options</summary>
+          <div class="details-body">
+            <div class="field-grid">
+              <div><label for="writingContext">Format</label><select id="writingContext"></select></div>
+              <div><label for="audience">Intended reader <span class="muted">(optional)</span></label><input id="audience" maxlength="160" spellcheck="false" autocomplete="off"></div>
+            </div>
+            <p id="contextHint" class="muted small"></p>
+            <label class="check"><input id="includeDraft" type="checkbox"> Include my draft in this task</label>
+            <div class="actions">
+              <button id="toggleDraft" class="text-btn" type="button" aria-controls="draftEditor" aria-expanded="false">+ Add a draft</button>
+              <button id="showRevision" class="text-btn" type="button" aria-controls="revisionPanel" aria-expanded="false">Compare writing</button>
+            </div>
+          </div>
+        </details>
+        <div class="composer-foot task-foot">
+          <p class="privacy"><span class="lock" aria-hidden="true"></span> Stays on this device.</p>
+          <button id="previewKit" class="primary" type="submit">Apply my voice <span aria-hidden="true">→</span></button>
+        </div>
+        <p id="taskError" class="form-error" role="alert" hidden></p>
+        <p id="generationStatus" role="status" class="generation-status small muted"></p>
+      </form>
+      <section id="modelSetup" class="subpanel" aria-labelledby="modelSetupTitle" hidden>
+        <h2 id="modelSetupTitle">Set up local generation</h2>
+        <p id="modelConsent" class="small muted">Download 1.15 GB from GitHub and Hugging Face to store the model and runtime on this Mac. Allow about 2 GB of free disk space. You can use voice briefs without downloading.</p>
+        <progress id="modelProgress" class="model-progress" aria-label="Local model download" hidden></progress>
+        <p id="modelStatus" class="small muted" role="status"></p>
+        <button id="downloadModel" class="quiet" type="button">Download model and runtime</button>
+      </section>
+      <section id="kitResult" class="subpanel brief-result" aria-labelledby="kitTitle" hidden>
+        <div class="heading-row">
+          <h2 id="kitTitle" tabindex="-1">Your brief is ready</h2>
+          <button id="copyKit" class="quiet" type="button">Copy brief</button>
+        </div>
+        <p class="small muted">Review the brief, then paste it into your AI tool.</p>
+        <label for="kitText" class="visually-hidden">AI brief text</label>
+        <textarea spellcheck="false" autocomplete="off" id="kitText" readonly rows="8"></textarea>
+        <div class="actions">
+          <button id="fromBriefToRevision" type="button" class="text-btn">Compare returned text</button>
+          <button id="downloadKit" class="text-btn" type="button">Download brief</button>
+        </div>
+        <details id="handoffOptions" class="inline-details">
+          <summary>Copy and open an AI tool</summary>
+          <div class="details-body">
+            <p id="handoffHelp" class="small muted">This copies the brief to your clipboard and opens a separate site. Paste it there when you’re ready.</p>
+            <div class="actions">
+              <label for="aiTool" class="visually-hidden">AI tool</label>
+              <select id="aiTool" class="tool-picker" aria-describedby="handoffHelp"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option><option value="gemini">Gemini</option></select>
+              <button id="copyAndOpen" class="quiet" type="button" aria-describedby="handoffHelp">Copy and open</button>
+              <a id="handoffLink" target="_blank" rel="noopener noreferrer" hidden>Open site</a>
+            </div>
+          </div>
+        </details>
+        <p id="kitStatus" role="status" class="small muted"></p>
+      </section>
+
+      <section id="draftEditor" class="subpanel" aria-labelledby="draftHeading" hidden>
+        <div class="heading-row"><h2 id="draftHeading">Your draft</h2><button id="example" class="text-btn" type="button">Load example</button></div>
+        <textarea id="draft" aria-labelledby="draftHeading" rows="7" maxlength="100000" spellcheck="false" autocomplete="off" placeholder="Write or paste a starting draft…"></textarea>
+        <div class="heading-row"><span id="counts" class="small muted"></span>
+          <div class="actions"><button id="setBaseline" class="text-btn" type="button">Capture original</button><button id="saveDraft" class="quiet" type="button">Save draft</button></div>
+        </div>
+        <details id="draftTools" class="inline-details">
+          <summary>Style review and draft tools</summary>
+          <div class="details-body">
+            <div class="actions"><button id="copy" class="quiet" type="button">Copy text</button><button id="downloadDraft" class="quiet" type="button">Download text</button><button id="undo" class="text-btn" type="button" disabled>Undo last edit</button></div>
+            <div class="heading-row"><h3>Style review</h3><span id="issueCount" class="counter"></span></div>
+            <div id="issues"></div>
+            <label class="check"><input id="dashOption" type="checkbox"> Replace em dashes with commas</label>
+            <button id="clean" class="quiet" type="button">Clean extra spaces</button>
+            <div class="heading-row"><h3>Compare with my voice</h3></div><div id="comparison" class="table-wrap" tabindex="0" role="region" aria-label="Voice comparison"></div>
+          </div>
+        </details>
+      </section>
+
+      <section id="revisionPanel" class="subpanel" aria-labelledby="revisionTitle" hidden>
+        <div class="heading-row"><h2 id="revisionTitle" tabindex="-1">Compare with your voice</h2><button id="pasteReturned" class="quiet" type="button">Paste text</button></div>
+        <label for="returnedDraft">Returned text</label>
+        <textarea id="returnedDraft" rows="4" maxlength="100000" spellcheck="false" autocomplete="off" placeholder="Paste the text from your AI tool."></textarea>
+        <p id="compareError" class="small muted" role="status"></p>
+        <details id="originalOptions" class="inline-details"><summary>Include an original draft</summary>
+          <div class="details-body">
+            <p id="baselineState" class="small muted"></p>
+            <label for="originalInput">Original text</label>
+            <textarea id="originalInput" rows="3" maxlength="100000" spellcheck="false" autocomplete="off" placeholder="Paste the original you want to compare."></textarea>
+            <button id="clearBaseline" class="text-btn" type="button" disabled>Clear original</button>
+          </div>
+        </details>
+        <div id="revisionResult" hidden>
+          <div id="voiceComparisonSummary" aria-live="polite"></div>
+          <details id="revisionMeasures" class="inline-details"><summary>Measured differences</summary>
+            <div id="revisionStats" class="table-wrap" tabindex="0" role="region" aria-label="Revision metrics"></div>
+          </details>
+          <details id="revisionPair" class="inline-details" hidden><summary>Read both versions</summary>
+            <div class="revision-pair"><div><h3>Original</h3><pre id="baselineText" tabindex="0"></pre></div><div><h3>Returned text</h3><pre id="revisedText" tabindex="0"></pre></div></div>
+          </details>
+          <div class="actions revision-actions"><button id="useRevision" class="quiet" type="button" hidden>Use as my draft</button></div>
+          <details id="preferenceOptions" class="inline-details"><summary>Remember a correction</summary>
+            <form id="revisionForm" class="details-body">
+              <p id="suggestionHelp" class="small muted" hidden>Choose a suggestion to edit, or write your own.</p>
+              <div id="preferenceSuggestions" class="actions"></div>
+              <label for="feedbackNote">What should change in future briefs?</label>
+              <textarea id="feedbackNote" rows="2" maxlength="500" spellcheck="false" autocomplete="off" placeholder="e.g. Put the request and deadline in the first sentence."></textarea>
+              <label class="check"><input id="preferenceAll" type="checkbox"> Apply to every writing format</label>
+              <p id="revisionHelp" class="small muted"></p>
+              <button id="rememberRevision" class="quiet" type="submit">Approve and remember</button>
+            </form>
+          </details>
+        </div>
+      </section>
+    </section>
+
+    <section id="shared" aria-labelledby="sharedTitle" hidden>
+      <div class="intro"><h1 id="sharedTitle" tabindex="-1">A shared Voice Card</h1><p>These patterns describe the writing samples behind this card.</p></div>
+      <div class="result-sheet"><div id="sharedCard" class="voice-card"></div>
+        <div class="result-actions"><button id="createFromShare" class="primary" type="button">Find my voice <span aria-hidden="true">→</span></button><button id="downloadShared" class="quiet" type="button">Download PNG</button></div>
+      </div>
+    </section>
+    <div id="message" class="notice" role="status"></div>
+  </main>
+
+  <dialog id="profileDialog" class="drawer" aria-labelledby="profileTitle">
+    <div class="dialog-head"><h2 id="profileTitle">My voice</h2><button id="closeProfile" class="icon-button" type="button" aria-label="Close profile">×</button></div>
+    <div class="drawer-body">
+      <p id="profileStatus" class="small muted" role="status"></p>
+      <div id="profileOverview" hidden>
+        <label for="profileSelect">Current profile</label><select id="profileSelect"></select>
+        <p id="voiceSource" class="small muted"></p>
+        <div class="actions"><button id="viewCard" class="quiet" type="button">View Voice Card</button><button id="rebuildVoice" class="text-btn" type="button">Analyze new samples</button></div>
+        <details class="drawer-section"><summary>Writing patterns</summary><p class="small muted">Counts come from your samples. A short sentence has 10 words or fewer.</p><dl id="patternList" class="patterns"></dl></details>
+        <details id="preferences" class="drawer-section"><summary>Writing preferences</summary>
+          <form id="preferencesForm">
+            <div class="field-grid"><div><label for="voiceTone">Tone</label><select id="voiceTone"></select></div><div><label for="voiceStructure">Structure</label><select id="voiceStructure"></select></div></div>
+            <label for="voiceNotes">What should your AI brief remember?</label>
+            <textarea id="voiceNotes" rows="3" maxlength="1000" spellcheck="false" autocomplete="off"></textarea>
+            <button class="primary" type="submit">Save preferences</button>
+          </form>
+        </details>
+        <details class="drawer-section"><summary>Approved revision notes</summary><div id="memoryList"></div></details>
+      </div>
+      <details id="profileFiles" class="drawer-section"><summary>Import and export</summary>
+        <p class="small muted">Profile files contain writing patterns and any saved preferences or approved notes.</p>
+        <div class="actions"><button id="importButton" class="quiet" type="button">Import JSON</button><button id="export" class="quiet" type="button">Export JSON</button><button id="deleteProfile" class="text-btn" type="button">Delete profile</button></div>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </details>
+    </div>
+  </dialog>
+
+  <dialog id="shareDialog" aria-labelledby="shareTitle">
+    <div class="dialog-head"><h2 id="shareTitle">Your Voice Card</h2><button id="closeShare" class="icon-button" type="button" aria-label="Close sharing">×</button></div>
+    <p class="muted small">Your card shares measured writing patterns. Your drafts, samples, and preferences stay private.</p>
+    <div id="sharePreview" class="voice-card"></div>
+    <div class="actions share-controls"><div><label for="cardTheme">Card color</label><select id="cardTheme"><option value="orchid">Orchid</option><option value="moss">Moss</option><option value="ember">Ember</option></select></div><label id="nameOption" class="check"><input id="includeName" type="checkbox"> Show profile name</label></div>
+    <div class="actions share-actions"><button id="copyLink" class="primary" type="button">Copy link</button><button id="downloadCard" class="quiet" type="button">Download PNG</button><button id="shareCard" class="quiet" type="button" hidden>Share via device</button></div>
+    <p id="shareStatus" class="small muted" role="status"></p>
+  </dialog>
+
+  <dialog id="libraryDialog" class="drawer" aria-labelledby="libraryTitle">
+    <div class="dialog-head"><h2 id="libraryTitle">Saved drafts</h2><button id="closeLibrary" class="icon-button" type="button" aria-label="Close drafts">×</button></div>
+    <div class="drawer-body">
+      <p class="muted small">Drafts and their saved versions stay on this browser.</p>
+      <label for="librarySearch">Search drafts</label><input id="librarySearch" type="search" placeholder="Title or draft text" autocomplete="off" spellcheck="false">
+      <button id="newDraft" class="quiet library-new" type="button">New draft</button><div id="libraryList"></div>
+    </div>
+  </dialog>
+
+  <dialog id="menuDialog" class="menu-dialog" aria-labelledby="menuTitle">
+    <div class="dialog-head"><h2 id="menuTitle">Workspace</h2><button id="closeMenu" class="icon-button" type="button" aria-label="Close workspace options">×</button></div>
+    <div class="menu-list">
+      <button id="menuWorkspace" type="button">Open writing workspace <span aria-hidden="true">→</span></button>
+      <button id="menuProfile" type="button">Manage profiles <span aria-hidden="true">→</span></button>
+      <button id="menuDrafts" type="button">Saved drafts <span aria-hidden="true">→</span></button>
+      <button id="openPlans" type="button">Plans <span aria-hidden="true">→</span></button>
+      <a href="https://github.com/vasabiiagent/unai" rel="noreferrer">Open source · MIT <span aria-hidden="true">↗</span></a>
+      <button id="reset" type="button">Clear local data</button>
+    </div>
+  </dialog>
+
+  <dialog id="plansDialog" aria-labelledby="plansTitle">
+    <div class="dialog-head"><h2 id="plansTitle">Plans</h2><button id="closePlans" class="icon-button" type="button" aria-label="Close plans">×</button></div>
+    <div class="plan-list">
+      <article><div class="heading-row"><h3>Free</h3><strong>$0</strong></div><p>Available now. Includes one local profile, Voice Cards, AI briefs, draft comparison, and version history.</p></article>
+      <article><div class="heading-row"><h3>Personal</h3><strong>$9/month</strong></div><p>Planned. Three voices, reusable writing presets, and project filters.</p></article>
+      <article><div class="heading-row"><h3>Professional</h3><strong>$29/month</strong></div><p>Planned. Ten voices, local client workspaces, and editorial handoffs.</p></article>
+    </div>
+    <p class="small muted">Checkout is closed.</p><p id="legacyPlan" class="small muted" hidden></p>
+  </dialog>
+  <dialog id="saveDialog" aria-labelledby="saveTitle">
+    <form id="saveForm">
+      <div class="heading-row"><h2 id="saveTitle">Save draft locally</h2><button id="closeSave" type="button" class="icon-button" aria-label="Close save dialog">×</button></div>
+      <p class="muted small">The full draft and its saved versions stay on this browser.</p>
+      <label for="draftTitle">Draft title</label><input autocomplete="off" spellcheck="false" id="draftTitle" maxlength="80" placeholder="Untitled draft" autofocus>
+      <div class="actions"><button class="primary" type="submit">Save draft</button><button id="saveCopy" class="quiet" type="button">Save as new draft</button></div>
+      <p id="saveError" role="alert" class="form-error" hidden></p>
+    </form>
+  </dialog>
+  <dialog id="copyDialog" aria-labelledby="copyTitle">
+    <div class="heading-row"><h2 id="copyTitle">Copy manually</h2><button id="closeCopy" class="quiet" type="button" aria-label="Close copy dialog">×</button></div>
+    <label for="copyText">Select and copy this text</label><textarea spellcheck="false" autocomplete="off" id="copyText" readonly rows="4"></textarea>
+  </dialog>
+</body>
+</html>
