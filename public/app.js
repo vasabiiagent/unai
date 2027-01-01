@@ -1,228 +1,1108 @@
-import {analyze,normalize,makeProfile,compare,editingBrief,replaceObservation,parseProfile} from "./core.js";
-import {revisionSummary,memoryFromRevision,memoryBrief,parseDraftRecord} from "./revision.js";
-import {voiceCard,shareText,drawCard} from "./card.js";
+import {analyze, compare, makeProfile, maxSamples, metrics, minimumSampleWords, normalize, parseProfile, replaceObservation, wordCount} from "./core.js";
+import {approvedPreference, compareReturned, maxDrafts, parseDraftRecord, saveDraftVersion} from "./revision.js";
+import {cardLink, drawCard, readCardLink, voiceCard} from "./card.js";
+import {parsePreferences, preferenceFields, taskContext, voiceKit, workflows} from "./workflows.js";
+import {generateLocally, localGenerationPrompt} from "./generation.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
-const $=id=>document.getElementById(id);
-const storeKey="unai.v1";
-let saved={profiles:[],token:""},license=null,selected=0,lastDraft=null,loading=false,demoSample="",noticeTimer,baseline="",drafts=[],openedDraft=null;
-const libraryKey="unai.library.v1";
-try{const list=JSON.parse(localStorage.getItem(libraryKey)||"[]");if(Array.isArray(list))drafts=list.slice(0,20).map(parseDraftRecord);}catch{}
-try {const s=JSON.parse(localStorage.getItem(storeKey)||"{}"); saved.token=typeof s.token==="string"?s.token:""; saved.profiles=Array.isArray(s.profiles)?s.profiles.slice(0,10).map(parseProfile):[];} catch {}
-const price={personal:9,professional:29};
-const nowPlan=()=>license&&license.exp>Date.now()?license.plan:"free";
-const PUBLIC_BETA=true; // Payment is deliberately deferred until verified.
-const canProfile=()=>true;
-const profileLimit=()=>nowPlan()==="professional"?10:nowPlan()==="personal"?3:1;
-const canPro=()=>nowPlan()==="professional";
-const write=()=>{try{localStorage.setItem(storeKey,JSON.stringify(saved));}catch{say("Local storage is unavailable. Changes last only for this session.");}};
-const say=msg=>{$("message").textContent=msg;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{$("message").textContent="";},5000);};
-function node(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
-function profile(){return canProfile()?saved.profiles[selected]||null:null;}
-function route(){
-  const allowed=["discover","voice","studio","library","pricing"], requested=location.hash.slice(1);
-  const target=allowed.includes(requested)?requested:profile()?"voice":"discover";
-  document.querySelectorAll("[data-view]").forEach(el=>{el.hidden=el.id!==target;});
-  document.querySelectorAll("[data-route]").forEach(el=>{if(el.dataset.route===target)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});
-  requestAnimationFrame(()=>window.scrollTo(0,0));
-}
-function sampleStatus(){
-  const n=analyze($("sample").value).words;$("sampleCount").textContent=n+" / 100 words";
-  $("buildProfile").disabled=n<100;
-}
-function renderCard(){
-  const p=profile();$("voiceEmpty").hidden=!!p;$("voiceResult").hidden=!p;
-  $("saveNotes").disabled=!p;
-  if(!p)return;
-  const card=voiceCard(p,$("includeName").checked);
-  $("cardName").textContent=card.name;$("cardHeadline").textContent=card.headline;
-  $("cardSample").textContent="Based on "+card.sampleSize.toLocaleString("en-US")+" sample words.";
-  $("cardFacts").replaceChildren(...card.facts.map(([label,value])=>{const el=node("div",undefined,"card-fact");el.append(node("span",label),node("strong",value));return el;}));
-}
-function loadPreferences(){ $("voiceNotes").value=profile()?.preferences||"";$("notesStatus").textContent="";renderMemory(); }
-function renderMemory(){
-  const target=$("memoryList");target.replaceChildren();const p=profile(),mem=p?.memory||[];
-  if(!mem.length){target.append(node("p","No approved revision notes yet.","muted small"));return;}
-  mem.forEach((m,index)=>{
-    const row=node("div",undefined,"memory-entry"),body=node("div");
-    body.append(node("strong",m.context+" · "+m.words+" words"),node("p",m.note,"small muted"));
-    const remove=node("button","Remove","text-btn");remove.onclick=()=>{p.memory.splice(index,1);write();renderMemory();say("Revision note removed.");};row.append(body,remove);target.append(row);
-  });
-}
-function renderRevision(){
-  const target=$("revisionStats"),current=$("draft").value,ready=!!baseline.trim()&&!!current.trim();
-  $("revisionResult").hidden=!ready;$("clearBaseline").disabled=!baseline;
-  $("baselineState").textContent=baseline?"Starting draft captured in this session.":"No starting draft captured.";
-  $("baselineText").textContent=baseline;
-  $("rememberRevision").disabled=!profile()||!ready||baseline===current;
-  target.replaceChildren();
-  if(!ready)return;
-  try{
-    const summary=revisionSummary(baseline,current,profile());
-    const row=(values,kind="")=>{const el=node("div",undefined,"revision-row "+kind);el.append(...values.map(v=>node("span",v)));target.append(el);};
-    row(["Metric","Original","Current","My voice"],"head");
-    row(["Words",String(summary.beforeWords),String(summary.afterWords),"—"]);
-    row(["Observations",String(summary.beforeObservations),String(summary.afterObservations),"—"]);
-    summary.metrics.forEach(m=>row([m.label,m.before.toFixed(1),m.after.toFixed(1),m.baseline===null?"—":m.baseline.toFixed(1)]));
-  }catch(e){target.append(node("p",e.message,"small muted"));}
-}
-function persistLibrary(next){
-  try{localStorage.setItem(libraryKey,JSON.stringify(next));drafts=next;renderLibrary();return true;}catch{say("Local storage is unavailable or full. Download your draft instead.");return false;}
-}
-function renderLibrary(){
-  const target=$("libraryList");target.replaceChildren();
-  if(!drafts.length){target.append(node("p","No drafts saved yet.","empty"));return;}
-  drafts.forEach(d=>{
-    const row=node("div",undefined,"library-entry"),body=node("div");
-    body.append(node("strong",d.title),node("p",new Date(d.updated).toLocaleString(),"small muted"),node("p",d.text.slice(0,90)+(d.text.length>90?"…":""),"small"));
-    const actions=node("div",undefined,"actions"),open=node("button","Open","outline"),del=node("button","Delete","text-btn");
-    open.onclick=()=>{if($("draft").value&&$("draft").value!==d.text&&!confirm("Replace the current unsaved draft?"))return;openedDraft=d.id;$("draft").value=d.text;baseline="";lastDraft=null;$("undo").disabled=true;$("feedbackNote").value="";renderDraft();location.hash="studio";};
-    del.onclick=()=>{if(confirm("Delete this saved draft from your device?")&&persistLibrary(drafts.filter(x=>x.id!==d.id))){if(openedDraft===d.id)openedDraft=null;say("Draft deleted.");}};
-    actions.append(open,del);row.append(body,actions);target.append(row);
-  });
-}
-function download(blob,name){const url=URL.createObjectURL(blob),a=node("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-function status(){
-  $("planStatus").textContent=nowPlan()==="free"?"Free beta":nowPlan()+" · active until "+new Date(license.exp).toLocaleDateString();
-  sampleStatus(); $("export").disabled=!profile(); $("importButton").disabled=!canProfile(); $("agent").disabled=false; $("deleteProfile").disabled=!profile();
+const $ = id => document.getElementById(id);
+const storeKey = "unai.v1";
+const libraryKey = "unai.library.v1";
+const number = new Intl.NumberFormat();
+const date = new Intl.DateTimeFormat(undefined, {dateStyle:"medium", timeStyle:"short"});
+const demoSamples = [
+  "I keep a notebook beside my desk. Most days, I write one idea before I open my inbox. It helps me make a little room for thinking before the day gets crowded. I do not always have a finished answer, and that is fine. I prefer a useful question to a polished claim.",
+  "Last week I changed the way I organize my notes. Instead of making more folders, I started writing a short summary at the end of each day. The difference was small, but I could find things faster. When I share what I learned, I try to give a concrete example. I want my writing to have that same quality. Simple, specific, and easy to return to."
+];
+const exampleProfile = {...makeProfile("Demo voice", demoSamples), demo:true};
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
 }
-function renderProfiles(){
-  $("includeName").checked=false;
-  const select=$("profileSelect");select.replaceChildren();
-  if(!canProfile()||!saved.profiles.length){const opt=node("option","No profile selected");opt.value="";select.append(opt);select.disabled=true;}
-  else {const limit=profileLimit();selected=Math.max(0,Math.min(selected,Math.min(saved.profiles.length,limit)-1));saved.profiles.slice(0,limit).forEach((p,i)=>{const opt=node("option",p.name);opt.value=String(i);select.append(opt);});select.value=String(selected);select.disabled=false;}
-  loadPreferences();renderCard();renderDraft();status();
+
+function button(text, className, action) {
+  const node = element("button", text, className);
+  node.type = "button";
+  node.onclick = action;
+  return node;
 }
-function renderDraft(){
-  const d=analyze($("draft").value);
-  $("counts").textContent=d.words+" words · "+d.sentences+" sentences";
-  $("issueCount").textContent=d.items.length;
-  const container=$("issues");container.replaceChildren();
-  if(!d.words) container.append(node("p","Paste a draft to begin reviewing its style.","empty"));
-  else if(!d.items.length)container.append(node("p","No preset observations. Style is personal, not a pass/fail test.","empty"));
-  else {
-    const groups=new Map();
-    for(const i of d.items){if(!groups.has(i.id))groups.set(i.id,[]);groups.get(i.id).push(i);}
-    for(const arr of groups.values()){
-      const box=node("div",undefined,"issue");box.append(node("b",arr[0].name+" · "+arr.length),node("p",arr[0].note));
-      for(const i of arr.slice(0,5)){
-        const line=node("div",undefined,"observation");line.append(node("small",i.match.trim().slice(0,100)||"Extra spaces"));
-        const locate=node("button","Locate","text-btn");locate.type="button";locate.onclick=()=>{$("draft").focus();$("draft").setSelectionRange(i.start,i.end);};line.append(locate);
-        if(["spaces","repeated"].includes(i.id)){const fix=node("button","Fix","outline mini");fix.type="button";fix.onclick=()=>{try{const before=$("draft").value;const after=replaceObservation(before,i);lastDraft=before;$("draft").value=after;$("undo").disabled=false;renderDraft();say("One observation resolved. Undo is available.");}catch(e){say(e.message);}};line.append(fix);}
-        box.append(line);
-      }
-      if(arr.length>5)box.append(node("small","+"+(arr.length-5)+" more observations"));
-      container.append(box);
+
+function option(value, text) {
+  const node = element("option", text);
+  node.value = value;
+  return node;
+}
+
+const snapshots = new Map();
+
+function read(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+    snapshots.set(key, value);
+    return JSON.parse(value) ?? fallback;
+  } catch { return fallback; }
+}
+
+function write(key, value) {
+  if (snapshots.has(key) && localStorage.getItem(key) !== snapshots.get(key)) {
+    throw Error("Saved data changed in another tab. Download any unsaved writing, then reload before saving.");
+  }
+  const json = JSON.stringify(value);
+  localStorage.setItem(key, json);
+  snapshots.set(key, json);
+}
+
+function validItems(values, parse) {
+  if (!Array.isArray(values)) return [];
+  return values.flatMap(value => {
+    try { return [parse(value)]; } catch { return []; }
+  });
+}
+
+function importProfile(value) {
+  const settings = parsePreferences(value?.settings);
+  return {...parseProfile(value), ...(Object.keys(settings).length ? {settings} : {})};
+}
+
+const stored = read(storeKey, {});
+let profiles = validItems(stored.profiles, importProfile);
+let drafts = validItems(read(libraryKey, []), parseDraftRecord);
+let selected = Number.isInteger(stored.selected) && profiles[stored.selected] ? stored.selected : 0;
+let token = typeof stored.token === "string" ? stored.token : "";
+let membership = await verifyLicense(token, config.publicKey);
+let demo = false;
+let baseline = "";
+let returnContext = null;
+let stage = "samples";
+let lastDraft = null;
+let openedDraft = null;
+let sharedCard = null;
+let cardFile = null;
+let noticeTimer;
+let lastNotice;
+let sampleId = 0;
+let draftFrame;
+let revisionFrame;
+let generation;
+const localWorkspace = ["127.0.0.1","localhost"].includes(location.hostname) && location.protocol === "http:";
+const profile = () => demo ? exampleProfile : profiles[selected];
+const planLimit = () => {
+  if (!membership || membership.exp <= Date.now()) return 1;
+  return membership.plan === "professional" ? 10 : 3;
+};
+
+function say(message) {
+  const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
+  let target = $("message");
+  if (dialog) {
+    target = dialog.querySelector(".dialog-notice");
+    if (!target) {
+      target = element("p",undefined,"dialog-notice small");
+      target.setAttribute("role","status");
+      (dialog.querySelector(".drawer-body") ?? dialog).append(target);
     }
   }
-  const p=profile(), target=$("comparison");
-  target.replaceChildren(); $("profileBadge").textContent=p?p.name:"No profile";
-  if(!p)target.append(node("p","Add your own writing sample to start comparing."));
-  else if(!d.words)target.append(node("p","Type a draft to compare against your profile."));
-  else {
-    const head=node("div",undefined,"metric head"); head.append(node("span","Metric"),node("span","Your voice"),node("span","Draft"));target.append(head);
-    compare(p,d.profile).forEach(m=>{const row=node("div",undefined,"metric");row.append(node("span",m.label),node("span",m.reference.toFixed(1)),node("span",m.actual.toFixed(1)));target.append(row);});
-  }
-  renderRevision();status();
+  clearTimeout(noticeTimer);
+  if (lastNotice) lastNotice.textContent = "";
+  target.textContent = message;
+  lastNotice = target;
+  noticeTimer = setTimeout(() => { target.textContent = ""; },5500);
 }
-async function copyText(s){try{await navigator.clipboard.writeText(s);say("Copied to clipboard.");}catch{say("Clipboard unavailable. Select the text and copy manually.");}}
-function addProfile(p){if(!canProfile())throw Error("An active membership is required.");if(saved.profiles.length>=profileLimit())throw Error("Profile limit reached. Export a profile before replacing it.");saved.profiles.push(p);selected=saved.profiles.length-1;write();renderProfiles();}
-$("draft").addEventListener("input",()=>{lastDraft=null;$("undo").disabled=true;renderDraft();});
-$("example").onclick=()=>{openedDraft=null;baseline="";$("feedbackNote").value="";$("draft").value="In today's fast-paced world, everyone wants to write better — and it's worth noting that your voice matters. I really like writing that sounds like a real conversation. For me, a sentence should do one job. Sometimes an em dash helps — but only if it feels right.  Let's keep it simple.";lastDraft=null;$("undo").disabled=true;renderDraft();say("Example loaded. Try a draft of your own.");};
-$("clean").onclick=()=>{const draft=$("draft").value;let cleaned=normalize(draft,{dashes:$("dashOption").checked});if(draft===cleaned){say("No selected cleanup changes.");return;}lastDraft=draft;$("draft").value=cleaned;$("undo").disabled=false;renderDraft();say("Cleanup applied. Review punctuation and meaning before publishing.");};
-$("undo").onclick=()=>{if(lastDraft!==null){$("draft").value=lastDraft;lastDraft=null;$("undo").disabled=true;renderDraft();say("Last cleanup undone.");}};
-$("copy").onclick=()=>copyText($("draft").value);
-$("sample").addEventListener("input",sampleStatus);
-$("buildProfile").onclick=()=>{try{
-  const p=makeProfile($("profileName").value,$("sample").value);
-  if(demoSample&&$("sample").value===demoSample)p.demo=true;
-  if(saved.profiles.length>=profileLimit()){
-    if(saved.profiles.length>profileLimit())throw Error("Multiple profiles are saved; reactivate your membership or export before replacing.");
-    if(!confirm("Replace your current profile? Export it first from My voice if you want to keep it."))return;
-    saved.profiles[selected]=p;write();renderProfiles();
-  }else addProfile(p);
-  $("sample").value="";demoSample="";sampleStatus();location.hash="voice";say("Your Voice Card is ready.");
-}catch(e){say(e.message);}};
-$("includeName").onchange=renderCard;
-$("downloadCard").onclick=()=>{try{if(!profile())return;const canvas=node("canvas");drawCard(canvas,voiceCard(profile(),$("includeName").checked));canvas.toBlob(blob=>{if(blob){download(blob,"unai-voice-card.png");say("Voice Card downloaded.");}else say("Image export unavailable.");},"image/png");}catch(e){say(e.message);}};
-$("shareCard").onclick=()=>{if(profile())copyText(shareText(voiceCard(profile())));};
-$("saveNotes").onclick=()=>{const p=profile();if(!p)return;p.preferences=$("voiceNotes").value.trim().slice(0,1000);write();$("notesStatus").textContent="Saved on this device";say("Writing preferences saved.");};
 
-$("clearSample").onclick=()=>{$("sample").value="";demoSample="";sampleStatus();say("Writing sample cleared.");};
-$("profileSelect").onchange=()=>{selected=Number($("profileSelect").value)||0;$("includeName").checked=false;loadPreferences();renderCard();renderDraft();};
-$("deleteProfile").onclick=()=>{if(profile()&&confirm("Delete this local profile?")){saved.profiles.splice(selected,1);selected=0;write();renderProfiles();say("Profile deleted.");}};
-$("export").onclick=()=>{const p=profile();if(!p)return;const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:"application/json"}));const a=node("a");a.href=url;a.download="unai-voice-profile.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say("Profile export created.");};
-$("importButton").onclick=()=>{if(canProfile())$("importFile").click();};
-$("importFile").onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>100000)throw Error("Profile file is too large.");addProfile(parseProfile(JSON.parse(await f.text())));say("Profile imported.");}catch(err){say(err.message);}finally{e.target.value="";}};
-$("agent").onclick=()=>{const context=$("writingContext").value;const base=[editingBrief(profile(),context,profile()?.preferences||""),memoryBrief(profile(),context)].filter(Boolean).join("\n\n");const draft=$("includeDraft").checked?$("draft").value:"";copyText(draft?base+"\n\nMy draft:\n"+draft:base);};
-$("sampleExample").onclick=()=>{$("profileName").value="Demo voice";$("sample").value="I keep a notebook beside my desk. Most days, I write one idea before I open my inbox. It helps me make a little room for thinking before the day gets crowded. I do not always have a finished answer, and that is fine. I prefer a useful question to a polished claim. When I share what I learned, I try to give a concrete example. Last week I changed the way I organize my notes. Instead of making more folders, I started writing a short summary at the end of each day. The difference was small, but I could find things faster. I want my writing to have that same quality. Simple, specific, and easy to return to.";demoSample=$("sample").value;sampleStatus();say("Demo sample loaded. Replace it with your own writing to build your personal voice.");};
-$("downloadDraft").onclick=()=>{const a=node("a");const url=URL.createObjectURL(new Blob([$("draft").value],{type:"text/plain;charset=utf-8"}));a.href=url;a.download="unai-draft.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say("Draft exported.");};
-$("setBaseline").onclick=()=>{if(!analyze($("draft").value).words){say("Paste your starting draft first.");return;}baseline=$("draft").value;$("feedbackNote").value="";renderRevision();say("Starting draft captured. Edit or paste a revised version.");};
-$("clearBaseline").onclick=()=>{baseline="";$("feedbackNote").value="";renderRevision();say("Starting draft cleared.");};
-$("rememberRevision").onclick=()=>{try{const p=profile();if(!p)throw Error("Create your voice profile first.");const m=memoryFromRevision(baseline,$("draft").value,$("writingContext").value,$("feedbackNote").value);p.memory=[...(p.memory||[]),m].slice(-8);write();renderMemory();$("feedbackNote").value="";say("Approved revision note saved in your voice profile.");}catch(e){say(e.message);}};
-$("saveDraft").onclick=()=>{if(!$("draft").value.trim()){say("Write a draft first.");return;}const existing=drafts.find(d=>d.id===openedDraft);$("draftTitle").value=existing?.title||"";$("saveDialog").showModal();};
-$("closeSave").onclick=()=>$("saveDialog").close();
-$("confirmSave").onclick=()=>{try{const existing=drafts.find(d=>d.id===openedDraft);if(!existing&&drafts.length>=20){say("Local library is full. Delete or download an existing draft.");return;}const entry=parseDraftRecord({id:existing?.id||crypto.randomUUID(),title:$("draftTitle").value,text:$("draft").value,updated:new Date().toISOString()});if(persistLibrary([entry,...drafts.filter(d=>d.id!==entry.id)])){openedDraft=entry.id;$("saveDialog").close();say("Draft saved on this browser.");}}catch(e){say(e.message);}};
-$("activateForm").onsubmit=async e=>{e.preventDefault();if(loading)return;loading=true;try{const token=$("licenseToken").value.trim();const verified=await verifyLicense(token,config.publicKey);if(!verified){say("Activation code is invalid, expired or not configured. No access was granted.");return;}license=verified;saved.token=token;$("licenseToken").value="";write();renderProfiles();say("Membership activated.");}finally{loading=false;}};
-$("forgetLicense").onclick=()=>{saved.token="";license=null;write();renderProfiles();say("Local activation removed. Reuse your valid code to reactivate.");};
-$("reset").onclick=()=>{if(confirm("Clear this device's saved profiles, activation, and current drafts?")){saved={profiles:[],token:""};license=null;selected=0;lastDraft=null;baseline="";openedDraft=null;drafts=[];$("feedbackNote").value="";$("draft").value="";$("sample").value="";$("voiceNotes").value="";$("licenseToken").value="";$("undo").disabled=true;try{localStorage.removeItem(storeKey);localStorage.removeItem(libraryKey);localStorage.removeItem("unai.invoice.personal");localStorage.removeItem("unai.invoice.professional");}catch{}renderProfiles();renderLibrary();location.hash="discover";say("Local app data cleared.");}};
-async function paymentApi(endpoint,data){
- const r=await fetch("/api/"+endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
- const result=await r.json();if(!r.ok)throw Error(result.error||"Checkout unavailable.");return result;
+function saveProfiles(next, index = selected) {
+  write(storeKey, {profiles:next, token, selected:index});
+  profiles = next;
+  selected = index;
 }
-async function automaticCheckout(plan,body){
- const key="unai.invoice."+plan;
- let invoice=null;
- try{invoice=JSON.parse(localStorage.getItem(key)||"null");}catch{}
- const clear=()=>{try{localStorage.removeItem(key);}catch{}};
- const show=()=>{
-  body.replaceChildren();
-  const amount=invoice.amount,until=new Date(invoice.expires).toLocaleString();
-  const closed=invoice.paid||invoice.expires<=Date.now();
-  if(closed)body.append(node("p",invoice.paid?"Invoice already paid. Verify using the original transaction ID to recover your activation. Do not pay again.":"Invoice expired. Do not send funds. If you already paid before the deadline, use the transaction ID below to recover your activation.","warning"));
-  else{
-   body.append(node("p","30 days of access. Your exact invoice amount is "+amount+" USDT (a small invoice-specific discount from the advertised monthly price). Send only genuine TRC20 USDT before "+until+"."));
-   const image=node("img",undefined,"qr");image.src=config.qr;image.alt="TRON receiving address";body.append(image,node("code",config.wallet,"address"));
-   const c=node("button","Copy address","outline full");c.onclick=async()=>{try{await navigator.clipboard.writeText(config.wallet);c.textContent="Copied";}catch{c.textContent="Copy address manually";}};
-   body.append(c,node("p","QR contains address only. Enter the exact six-decimal invoice amount in your wallet; network fees are separate. Do not round or reuse an old invoice. Keep your recovery details private.","warning"));
+
+function replaceProfile(value) {
+  if (demo) throw Error("Create a personal profile to keep preferences and revision notes.");
+  const next = [...profiles];
+  next[selected] = value;
+  saveProfiles(next);
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = element("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadText(text, name) {
+  download(new Blob([text], {type:"text/plain;charset=utf-8"}), name);
+}
+
+async function copy(text, success = "Copied to clipboard.", statusId) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (statusId) $(statusId).textContent = success;
+    else say(success);
+  } catch {
+    $("copyText").value = text;
+    $("copyDialog").showModal();
+    $("copyText").select();
   }
-  const recovery=node("button","Copy private invoice recovery details","outline full");recovery.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(invoice));recovery.textContent="Recovery details copied";}catch{recovery.textContent="Clipboard unavailable";}};body.append(recovery);
-  const tx=node("input",undefined,"checkout-field");tx.placeholder="Confirmed transaction ID (64 hex characters)";tx.setAttribute("aria-label","Transaction ID");tx.maxLength=64;
-  const verify=node("button","Verify payment & activate","primary full"), feedback=node("p","","small");
-  verify.onclick=async()=>{if(!/^[0-9a-f]{64}$/i.test(tx.value.trim())){feedback.textContent="Enter a valid TRON transaction ID.";return;}verify.disabled=true;feedback.textContent="Checking confirmed transaction…";try{const result=await paymentApi("verify",{claim:invoice.claim,txid:tx.value.trim()});const verified=await verifyLicense(result.token,config.publicKey);if(!verified)throw Error("Payment verification returned an invalid or expired activation. Contact support, do not pay twice.");license=verified;saved.token=result.token;write();renderProfiles();clear();$("checkout").close();say("Payment verified. Membership activated.");}catch(e){feedback.textContent=e.message;}finally{verify.disabled=false;}};
-  body.append(tx,verify,feedback,node("p","Need help? Contact "+config.contact+". Applicable consumer rights remain unaffected.","tiny"));
-  const fresh=node("button","Discard invoice and create another","text-btn");fresh.onclick=()=>{if(confirm("Only discard an invoice if you have NOT sent payment. Continue?")){clear();automaticCheckout(plan,body);}};body.append(fresh);
- };
- const validate=x=>x.plan===plan&&x.wallet===config.wallet&&/^\d+\.\d{6}$/.test(x.amount)&&Number.isFinite(x.expires)&&/^[-_A-Za-z0-9]{43}$/.test(x.claim);
- const remember=x=>{try{localStorage.setItem(key,JSON.stringify(x));}catch{}};
- if(invoice&&validate(invoice)){
-  try{const x=await paymentApi("invoice",{claim:invoice.claim});if(!validate(x))throw Error("Invoice does not match this checkout.");invoice=x;remember(x);show();return;}catch(e){body.append(node("p","Existing invoice could not be verified. Do not pay until it can be restored. "+e.message,"warning"));}
- }
- body.append(node("p","Generate a private invoice before sending funds. A confirmed transfer activates your membership without email."));
- const generate=node("button","Create payment invoice","primary full"),feedback=node("p","","small");generate.onclick=async()=>{generate.disabled=true;try{invoice=await paymentApi("invoice",{plan});if(invoice.wallet!==config.wallet||!/^\d+\.\d{6}$/.test(invoice.amount)||!Number.isFinite(invoice.expires)||typeof invoice.claim!=="string")throw Error("Payment configuration mismatch. Do not send funds.");try{localStorage.setItem(key,JSON.stringify(invoice));}catch{feedback.textContent="Local storage unavailable. Copy recovery details before paying.";}show();}catch(e){feedback.textContent=e.message;generate.disabled=false;}};
- const restore=node("textarea",undefined,"checkout-field");restore.placeholder="Paste private invoice recovery details";restore.setAttribute("aria-label","Restore invoice");
- const recover=node("button","Restore invoice","outline full");recover.onclick=async()=>{recover.disabled=true;try{const x=JSON.parse(restore.value);if(!validate(x))throw Error("Invalid invoice recovery details.");const actual=await paymentApi("invoice",{claim:x.claim});if(!validate(actual))throw Error("Invoice does not match this checkout.");invoice=actual;remember(actual);show();}catch(e){feedback.textContent=e.message;}finally{recover.disabled=false;}};
- body.append(generate,feedback,restore,recover);
 }
-function checkout(plan){
-  const dialog=$("checkout");const body=$("checkoutBody");body.replaceChildren();$("checkoutTitle").textContent=(plan==="personal"?"Personal":"Professional")+" · "+price[plan]+" USDT";
-  if(PUBLIC_BETA){
-    body.append(node("p","Paid memberships are not open yet. Try the free beta, including your own voice profile and portable editing brief."),node("p","No payment is requested or accepted during this beta.","warning"));
-  }else if(!config.wallet||!config.qr||!config.contact||!config.publicKey){
-    body.append(node("p","Checkout is not open yet. The free studio is ready to use."),node("p","No funds will be accepted until the payment address, contact and activation system are configured.","warning"));
-  }else if(config.mode==="automatic"){
-    automaticCheckout(plan,body);
-  }else{
-    body.append(node("p","30 days of access · manual renewal. Send exactly "+price[plan]+" USDT on TRON (TRC20). Network fees are separate."));
-    const image=node("img",undefined,"qr");image.src=config.qr;image.alt="QR code for the published TRON receiving address";body.append(image,node("code",config.wallet,"address"));
-    const copy=node("button","Copy address","outline full");copy.onclick=async()=>{try{await navigator.clipboard.writeText(config.wallet);copy.textContent="Address copied";}catch{copy.textContent="Copy address manually";}};body.append(copy,node("p","Only send genuine USDT using TRC20. Wrong-network transfers may be unrecoverable. Independently compare the wallet address before sending.","warning"),node("p","After payment, submit your confirmed transaction ID. Access is activated manually after verification; forwarding a TXID alone does not establish ownership. Do not send sensitive keys or seed phrases.","small"));
-    const tx=node("input",undefined,"checkout-field");tx.placeholder="64-character transaction ID";tx.maxLength=64;tx.setAttribute("aria-label","Transaction ID");body.append(tx);
-    const claim=node("button","Email payment claim","primary full");claim.onclick=()=>{const id=tx.value.trim();if(!/^[a-f0-9]{64}$/i.test(id)){tx.setCustomValidity("Enter a valid TRON transaction ID.");tx.reportValidity();return;}tx.setCustomValidity("");const subject="UNAI "+plan+" membership"; const msg="Plan: "+plan+"\nAmount: "+price[plan]+" USDT TRC20\nTXID: "+id+"\n\nPlease confirm ownership and activate my membership.";window.location.href="mailto:"+config.contact+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(msg);};tx.oninput=()=>tx.setCustomValidity("");body.append(claim,node("p","If you need help or want to request a refund before activation, contact "+config.contact+". Applicable consumer rights remain unaffected.","tiny"));
+
+const stages = ["samples","studio","shared"];
+
+function showStage(next, focus = true) {
+  if (next !== "studio" && generation) clearBrief();
+  stage = next;
+  for (const id of stages) $(id).hidden = id !== next;
+  $("openProfile").hidden = !profile();
+  $("openLibrary").hidden = next === "samples" && !drafts.length;
+  $("backToStudio").hidden = !profile() && !$("goal").value && !$("draft").value;
+  if (focus) {
+    window.scrollTo({top:0, behavior:"instant"});
+    $(next).querySelector("h1").focus({preventScroll:true});
   }
-  if(!dialog.open)dialog.showModal();
 }
-document.querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>checkout(b.dataset.plan));
-$("close").onclick=()=>$("checkout").close();
-license=await verifyLicense(saved.token,config.publicKey);renderProfiles();renderLibrary();route();window.addEventListener("hashchange",route);
-setInterval(()=>{if(license&&license.exp<=Date.now()){license=null;renderProfiles();say("Membership expired. Your free profile remains available; additional paid profiles are paused.");}},30000);
+
+function leaveSharedLink() {
+  if (location.hash) history.replaceState(null,"",location.pathname + location.search);
+}
+
+function launchWorkspace() {
+  sharedCard = readCardLink(location.hash);
+  if (sharedCard) {
+    renderCard($("sharedCard"),sharedCard);
+    showStage("shared",false);
+    return;
+  }
+  const previous = location.hash.slice(1);
+  leaveSharedLink();
+  showStage(previous === "samples" ? "samples" : previous === "studio" || profile() ? "studio" : "samples",false);
+  if (previous === "voice" && profile()) openShare();
+  if (previous === "library") $("libraryDialog").showModal();
+  if (previous === "pricing") $("plansDialog").showModal();
+}
+
+function startSamples() {
+  leaveSharedLink();
+  showStage("samples");
+}
+
+function goToStudio() {
+  leaveSharedLink();
+  showStage("studio");
+}
+
+function goToTask() {
+  clearBrief();
+  goToStudio();
+  $("goal").focus({preventScroll:true});
+}
+
+function clearBrief() {
+  if (generation) {
+    generation.abort();
+    generation = null;
+  }
+  $("previewKit").disabled = false;
+  $("generationStatus").textContent = "";
+  $("kitText").value = "";
+  $("kitResult").hidden = true;
+  $("kitStatus").textContent = "";
+  $("handoffLink").hidden = true;
+}
+
+function openDialog(id) {
+  const dialog = $(id);
+  if (!dialog.open) dialog.showModal();
+}
+
+function openFromMenu(id) {
+  $("menuDialog").close();
+  openDialog(id);
+}
+
+function renderCard(container, card) {
+  container.dataset.theme = card.theme;
+  const texture = element("div", undefined, "card-texture");
+  texture.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 12; i++) texture.append(element("i"));
+  const header = element("div", undefined, "card-top");
+  header.append(element("span","unai.","card-brand"), element("span","VOICE CARD","card-label"));
+  const list = element("dl", undefined, "card-facts");
+  for (const [label, value] of card.facts) {
+    const row = element("div");
+    row.append(element("dt",label), element("dd",value));
+    list.append(row);
+  }
+  container.replaceChildren(texture, header, element("h2",card.headline), element("p",card.name,"card-name"), list,
+    element("p","Based on " + number.format(card.sampleSize) + " sample words","card-foot"));
+}
+
+function canvasBlob(card) {
+  return new Promise((resolve, reject) => {
+    const canvas = element("canvas");
+    drawCard(canvas, card);
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(Error("Image export unavailable.")), "image/png");
+  });
+}
+
+const currentCard = () => voiceCard(profile(), $("includeName").checked, $("cardTheme").value);
+
+function updateCard() {
+  if (!profile()) return;
+  const card = currentCard();
+  if ($("shareDialog").open) {
+    renderCard($("sharePreview"), card);
+    $("shareStatus").textContent = "";
+  }
+  cardFile = null;
+  if (!$("shareDialog").open || typeof navigator.share !== "function") return;
+  const preview = $("sharePreview").firstChild;
+  canvasBlob(card).then(blob => {
+    if ($("sharePreview").firstChild === preview) cardFile = new File([blob], "unai-voice-card.png", {type:"image/png"});
+  }).catch(() => {});
+}
+
+async function downloadCard(card) {
+  try { download(await canvasBlob(card), "unai-voice-card.png"); }
+  catch (error) { say(error.message); }
+}
+
+function updateSampleStatus() {
+  const count = sampleValues().reduce((sum, value) => sum + wordCount(value), 0);
+  $("sampleCount").textContent = count < minimumSampleWords ? count + " / " + minimumSampleWords + " words" : number.format(count) + " words";
+  $("sampleProgress").value = count;
+  $("sampleError").hidden = true;
+  const rows = [...$("sampleList").children];
+  $("addSample").disabled = rows.length >= maxSamples;
+  rows.forEach((row,index) => {
+    row.querySelector("label").textContent = rows.length === 1 ? "Writing sample" : "Sample " + (index + 1);
+    const remove = row.querySelector("button");
+    remove.hidden = rows.length === 1;
+    remove.setAttribute("aria-label","Remove sample " + (index + 1));
+  });
+}
+
+const sampleValues = () => [...$("sampleList").querySelectorAll("textarea")].map(input => input.value);
+
+function addSample(focus = false) {
+  const id = "sample-" + ++sampleId;
+  const row = element("div", undefined, "sample-row");
+  const head = element("div", undefined, "heading-row");
+  const label = element("label");
+  label.htmlFor = id;
+  const input = element("textarea");
+  input.id = id;
+  input.rows = 4;
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.maxLength = 100000;
+  input.className = "main-input";
+  input.setAttribute("aria-describedby","sampleHelp");
+  input.placeholder = "Paste something you’ve written…";
+  input.addEventListener("input", updateSampleStatus);
+  head.append(label, button("Remove", "text-btn", () => {
+    row.remove();
+    updateSampleStatus();
+    $("addSample").focus();
+  }));
+  row.append(head, input);
+  $("sampleList").append(row);
+  updateSampleStatus();
+  if (focus) input.focus();
+}
+
+function resetSamples() {
+  $("sampleList").replaceChildren();
+  $("profileName").value = "";
+  $("sampleOptions").open = false;
+  addSample();
+}
+
+function renderProfilePicker() {
+  const picker = $("profileSelect");
+  const options = profiles.map((value,index) => option(String(index),value.name));
+  if (demo) options.push(option("demo","Demo voice · session only"));
+  if (!options.length) options.push(option("","No profile saved"));
+  picker.replaceChildren(...options);
+  picker.value = demo ? "demo" : profiles.length ? String(selected) : "";
+  picker.disabled = !profile();
+  $("export").disabled = !profile() || demo;
+  $("deleteProfile").disabled = !profile() || demo;
+
+  const mode = $("profileMode");
+  mode.replaceChildren();
+  if (profiles.length) mode.append(option("update", "Refresh patterns for " + profiles[selected].name));
+  if (profiles.length < planLimit()) mode.append(option("new","Create a new profile"));
+  $("profileModeRow").hidden = !profiles.length;
+}
+
+function renderMemory() {
+  const list = $("memoryList");
+  const notes = profile()?.memory ?? [];
+  list.replaceChildren();
+  if (!notes.length) list.append(element("p","No approved revision notes yet.","muted small"));
+  notes.forEach((note,index) => {
+    const row = element("div", undefined, "list-row");
+    const body = element("div");
+    body.append(element("strong",workflows[note.context].label),element("p",note.note,"small muted"));
+    row.append(body, button("Remove","text-btn", () => {
+      try {
+        replaceProfile({...profile(), memory:notes.filter((_, i) => i !== index)});
+        clearBrief();
+        renderMemory();
+        say("Revision note removed.");
+      } catch (error) { say(error.message); }
+    }));
+    list.append(row);
+  });
+}
+
+function renderVoice() {
+  const value = profile();
+  renderProfilePicker();
+  $("openProfile").hidden = !value;
+  $("profileOverview").hidden = !value;
+  $("profileFiles").open = !value;
+  $("includeName").checked = false;
+  $("nameOption").hidden = !value || value.demo === true;
+  $("preferences").hidden = !value || demo;
+  $("legacyPlan").hidden = !membership || membership.exp <= Date.now();
+  if (!$("legacyPlan").hidden) {
+    $("legacyPlan").textContent = "Existing " + membership.plan + " access through " + date.format(membership.exp) + ".";
+  }
+  if (value) {
+    const count = value.sampleCount;
+    $("voiceSource").textContent = number.format(value.words) + " words" +
+      (count ? " across " + count + (count === 1 ? " sample" : " samples") : "");
+    const card = voiceCard(value);
+    $("voiceSignalTitle").textContent = card.headline;
+    $("voiceSignalFact").textContent = card.facts[0][1] + " words per sentence · " +
+      number.format(value.words) + (value.demo ? " example words" : " sample words");
+    const entries = metrics.map(([key,label,unit]) => [label,value.metrics[key].toFixed(1) + " " + unit]);
+    const measured = value.patterns;
+    if (measured) entries.unshift(
+      ["Middle half of sentences", measured.lower + "–" + measured.upper + " words"],
+      ["Sentences of 10 words or fewer", measured.short + " of " + measured.sentences],
+      ["Single-sentence paragraphs", measured.singleParagraphs + " of " + measured.paragraphs],
+      ["Sentences opening with I or we", measured.firstPerson + " of " + measured.sentences],
+      ["Questions", measured.questions + " of " + measured.sentences]
+    );
+    $("patternList").replaceChildren(...entries.map(([label,amount]) => {
+      const row = element("div");
+      row.append(element("dt",label),element("dd",amount));
+      return row;
+    }));
+    $("voiceTone").value = value.settings?.tone ?? "";
+    $("voiceStructure").value = value.settings?.structure ?? "";
+    $("voiceNotes").value = value.preferences ?? "";
+    updateCard();
+    renderMemory();
+  }
+  $("voiceSignal").hidden = !value;
+  $("goal").setAttribute("aria-describedby",value ? "kitProfile voiceSignalFact" : "kitProfile");
+  $("previewKit").firstChild.textContent = value && !value.demo ? "Apply my voice " : "Prepare brief ";
+  const status = $("kitProfile");
+  status.replaceChildren();
+  if (!value) {
+    status.append("Add a task to prepare a brief, or ",button("find your writing voice","text-btn inline-button",startSamples),".");
+  } else {
+    status.append(value.demo ? "Using an example voice." :
+      value.name === "My voice" ? "Your voice is ready to use." : "Using “" + value.name + "”");
+  }
+  renderDraft();
+}
+
+$("sampleForm").onsubmit = event => {
+  event.preventDefault();
+  try {
+    const updating = $("profileMode").value === "update";
+    const old = updating ? profiles[selected] : null;
+    const measured = makeProfile($("profileName").value.trim() || old?.name, sampleValues());
+    if (old) {
+      const next = [...profiles];
+      next[selected] = {...old, ...measured, demo:false};
+      saveProfiles(next);
+    } else {
+      if (profiles.length >= planLimit()) throw Error("This device has reached its profile limit.");
+      saveProfiles([...profiles, measured], profiles.length);
+    }
+    demo = false;
+    resetSamples();
+    renderVoice();
+    goToTask();
+  } catch (error) {
+    $("sampleError").textContent = error.name === "QuotaExceededError" ? "Browser storage is full. Export a profile or delete a saved draft to make room." : error.message;
+    $("sampleError").hidden = false;
+    $("sampleList").querySelector("textarea").focus({preventScroll:true});
+  }
+};
+
+$("addSample").onclick = () => addSample(true);
+$("clearSample").onclick = () => { resetSamples(); $("sampleList").querySelector("textarea").focus(); };
+$("heroDemo").onclick = () => {
+  demo = true;
+  renderVoice();
+  goToTask();
+};
+$("profileSelect").onchange = () => {
+  const value = $("profileSelect").value;
+  demo = value === "demo";
+  if (!demo) {
+    selected = Number(value);
+    try { saveProfiles(profiles); } catch { say("Profile selected for this session."); }
+  }
+  clearBrief();
+  renderVoice();
+};
+$("deleteProfile").onclick = () => {
+  if (!profile() || demo || !confirm("Delete this voice profile and its saved notes?")) return;
+  try {
+    saveProfiles(profiles.filter((_,index) => index !== selected), 0);
+    renderVoice();
+    clearBrief();
+    say("Profile deleted.");
+  } catch (error) { say(error.message); }
+};
+$("export").onclick = () => {
+  if (!profile() || demo) return;
+  download(new Blob([JSON.stringify(profile(),null,2)],{type:"application/json"}),"unai-voice-profile.json");
+};
+$("importButton").onclick = () => $("importFile").click();
+$("importFile").onchange = async () => {
+  const input = $("importFile"), file = input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 100000) throw Error("Profile file is too large.");
+    const incoming = importProfile(JSON.parse(await file.text()));
+    if (profiles.length < planLimit()) {
+      saveProfiles([...profiles,incoming], profiles.length);
+    } else {
+      if (!confirm("Replace “" + profiles[selected].name + "” with the imported profile? This also replaces its saved preferences and notes.")) return;
+      const next = [...profiles];
+      next[selected] = incoming;
+      saveProfiles(next);
+    }
+    demo = false;
+    renderVoice();
+    $("profileDialog").close();
+    clearBrief();
+    if (stage === "samples") goToTask();
+    say("Profile imported.");
+  } catch (error) { say(error.message); }
+  finally { input.value = ""; }
+};
+$("preferencesForm").onsubmit = event => {
+  event.preventDefault();
+  try {
+    const settings = parsePreferences({tone:$("voiceTone").value, structure:$("voiceStructure").value});
+    replaceProfile({...profile(), settings, preferences:$("voiceNotes").value.trim()});
+    const status = $("profileStatus");
+    status.textContent = "Writing preferences saved.";
+    clearBrief();
+  } catch (error) { say(error.message); }
+};
+
+$("includeName").onchange = updateCard;
+$("cardTheme").onchange = updateCard;
+$("downloadCard").onclick = () => downloadCard(currentCard());
+$("downloadShared").onclick = () => { if (sharedCard) downloadCard(sharedCard); };
+$("copyLink").onclick = () => copy(cardLink(currentCard(), location.href), "Voice Card link copied.", "shareStatus");
+$("shareCard").hidden = typeof navigator.share !== "function";
+$("shareCard").onclick = async () => {
+  const card = currentCard(), url = cardLink(card, location.href);
+  const data = {title:"UNAI Voice Card", text:card.headline + " · Make your own Voice Card with UNAI.", url};
+  try {
+    if (cardFile && navigator.canShare?.({...data, files:[cardFile]})) data.files = [cardFile];
+    await navigator.share(data);
+  } catch (error) {
+    if (error.name !== "AbortError") await copy(url, "Voice Card link copied.");
+  }
+};
+
+function table(headers, rows) {
+  const result = element("table");
+  const head = result.createTHead().insertRow();
+  headers.forEach(label => {
+    const cell = element("th",label);
+    cell.scope = "col";
+    head.append(cell);
+  });
+  const body = result.createTBody();
+  for (const [label, ...values] of rows) {
+    const row = body.insertRow();
+    const cell = element("th",label);
+    cell.scope = "row";
+    row.append(cell, ...values.map(value => element("td",value)));
+  }
+  return result;
+}
+
+function revisionText() {
+  return $("returnedDraft").value.trim() ? $("returnedDraft").value :
+    baseline && $("draft").value !== $("originalInput").value ? $("draft").value : "";
+}
+
+function measureLabel(value, unit) {
+  if (value === null) return "—";
+  const amount = Number(value.toFixed(1));
+  return unit === "%" ? amount + "%" : String(amount);
+}
+
+function renderRevision() {
+  if ($("revisionPanel").hidden) return;
+  const original = $("originalInput").value;
+  const revised = revisionText();
+  const hasOriginal = Boolean(wordCount(original));
+  $("clearBaseline").disabled = !original;
+  $("baselineState").textContent = baseline ? "Your captured draft is ready to compare." :
+    "Optional. Add an original to see how both versions differ.";
+  const ready = Boolean(wordCount(revised));
+  $("revisionResult").hidden = !ready;
+  $("useRevision").hidden = !ready || revised === $("draft").value;
+  if (!ready) return;
+
+  const current = profile();
+  const result = compareReturned(revised,current);
+  const summary = $("voiceComparisonSummary");
+  const lead = !result.enoughText ?
+    "Short text. Use the counts below as a rough comparison." :
+    !current ? "Add a writing sample to use your voice as a reference." :
+    result.highlight.length ? "Where this text differs from your samples" :
+    "No large differences across the patterns measured here.";
+  summary.replaceChildren(element("p",lead,"comparison-lead"));
+  if (result.highlight.length && current) {
+    const list = element("ul",undefined,"voice-differences");
+    for (const row of result.highlight) {
+      const returned = measureLabel(row.value,row.unit), voice = measureLabel(row.reference,row.unit);
+      list.append(element("li",row.label + " · " + returned + " here, " + voice + " in your samples"));
+    }
+    summary.append(list);
+  }
+  const prior = hasOriginal ? compareReturned(original,null) : null;
+  const rows = result.rows.map((row,index) => [
+    row.label, ...(prior ? [measureLabel(prior.rows[index].value,row.unit)] : []),
+    measureLabel(row.value,row.unit), measureLabel(row.reference,row.unit)
+  ]);
+  $("revisionStats").replaceChildren(table(["Pattern", ...(prior ? ["Original"] : []),"Returned","Your voice"],rows));
+  $("revisionPair").hidden = !prior;
+  $("baselineText").textContent = original;
+  $("revisedText").textContent = revised;
+
+  const canApprove = Boolean(current && !demo && !current.demo);
+  $("rememberRevision").disabled = !canApprove;
+  const suggestions = $("preferenceSuggestions");
+  const options = canApprove ? result.suggestions : [];
+  $("suggestionHelp").hidden = !options.length;
+  suggestions.replaceChildren(...options.map(
+    note => button(note,"quiet",() => {
+      $("feedbackNote").value = note;
+      $("feedbackNote").focus();
+    })
+  ));
+  const scope = returnContext ?? getContext().context;
+  $("revisionHelp").textContent = !canApprove ? "Create a personal voice profile to save a preference." :
+    scope === "general" ? "This preference will apply to all formats." :
+    "Applies to " + workflows[scope].label.toLowerCase() + " briefs unless you choose every format.";
+}
+
+function revealRevision() {
+  if (!$("originalInput").value && wordCount($("draft").value)) {
+    baseline = $("draft").value;
+    $("originalInput").value = baseline;
+  }
+  if ($("revisionPanel").hidden) returnContext = getContext().context;
+  $("revisionPanel").hidden = false;
+  $("showRevision").setAttribute("aria-expanded","true");
+  renderRevision();
+  $("revisionTitle").scrollIntoView({block:"start"});
+  $("returnedDraft").focus({preventScroll:true});
+}
+
+function revealDraft(visible = true) {
+  $("draftEditor").hidden = !visible;
+  $("toggleDraft").setAttribute("aria-expanded",String(visible));
+  $("toggleDraft").textContent = visible ? "Hide draft" : wordCount($("draft").value) ? "Show draft" : "+ Add a draft";
+}
+
+function editDraft(text, previous, message) {
+  lastDraft = previous;
+  $("draft").value = text;
+  if (generation || $("includeDraft").checked) clearBrief();
+  $("undo").disabled = previous === null;
+  renderDraft();
+  if (message) say(message);
+}
+
+function renderIssues(draft) {
+  const target = $("issues");
+  target.replaceChildren();
+  $("issueCount").textContent = draft.items.length + (draft.items.length === 1 ? " note" : " notes");
+  if (!draft.items.length) {
+    target.append(element("p",draft.words ? "No observations from the current style checks." : "Write or paste a draft to see style observations.","small muted"));
+    return;
+  }
+  const groups = new Map();
+  for (const item of draft.items) {
+    if (!groups.has(item.id)) groups.set(item.id, []);
+    groups.get(item.id).push(item);
+  }
+  for (const items of groups.values()) {
+    const [first] = items;
+    const box = element("details", undefined, "issue");
+    box.append(element("summary",first.name + " · " + items.length),element("p",first.note,"small muted"));
+    for (const item of items.slice(0,5)) {
+      const line = element("div", undefined, "observation");
+      line.append(element("small",item.match.trim().slice(0,100) || "Extra spaces"),button("Locate","text-btn",() => {
+        $("draft").focus();
+        $("draft").setSelectionRange(item.start,item.end);
+      }));
+      if (item.id === "spaces" || item.id === "repeated") line.append(button("Fix","quiet",() => {
+        const before = $("draft").value;
+        try { editDraft(replaceObservation(before,item),before,"Observation fixed. Undo is available."); }
+        catch (error) { say(error.message); }
+      }));
+      box.append(line);
+    }
+    if (items.length > 5) box.append(element("small",number.format(items.length - 5) + " more occurrences"));
+    target.append(box);
+  }
+}
+
+function renderDraft() {
+  const text = $("draft").value, value = analyze(text), reference = profile();
+  $("counts").textContent = number.format(value.words) + (value.words === 1 ? " word" : " words") +
+    " · " + number.format(value.sentences) + (value.sentences === 1 ? " sentence" : " sentences");
+  renderIssues(value);
+  $("copy").disabled = !$("draft").value.trim();
+  $("downloadDraft").disabled = $("copy").disabled;
+  $("saveDraft").disabled = $("copy").disabled;
+  $("setBaseline").disabled = !value.words;
+  $("clean").disabled = !text;
+  if (reference && value.words) {
+    $("comparison").replaceChildren(table(["Metric","My voice","Draft"],
+      compare(reference,value.profile).map(item => [item.label,item.reference.toFixed(1),item.actual.toFixed(1)])));
+  } else {
+    $("comparison").replaceChildren(element("p",reference ? "Add a draft to compare writing patterns." : "Build a voice profile to compare your draft with your samples.","muted small"));
+  }
+  renderRevision();
+}
+
+function renderContext() {
+  const workflow = workflows[$("writingContext").value];
+  $("audience").placeholder = workflow.audience;
+  $("goal").placeholder = workflow.goal;
+  $("contextHint").textContent = workflow.hint;
+}
+
+function clearOriginal() {
+  baseline = "";
+  returnContext = null;
+  $("originalInput").value = "";
+  $("returnedDraft").value = "";
+  $("feedbackNote").value = "";
+  $("compareError").textContent = "";
+  $("originalOptions").open = false;
+  $("preferenceOptions").open = false;
+  $("preferenceAll").checked = false;
+}
+
+function getContext() {
+  const goal = $("goal").value.trim();
+  return {context:taskContext($("writingContext").value,goal), audience:$("audience").value.trim(), goal};
+}
+
+function openDraft(record) {
+  openedDraft = record?.id ?? null;
+  $("draftHeading").textContent = record?.title ?? "Your draft";
+  $("writingContext").value = record?.context ?? "general";
+  $("audience").value = record?.audience ?? "";
+  $("goal").value = record?.goal ?? "";
+  $("includeDraft").checked = false;
+  clearOriginal();
+  renderContext();
+  editDraft(record?.text ?? "",null);
+  $("revisionPanel").hidden = true;
+  $("showRevision").setAttribute("aria-expanded","false");
+  revealDraft(Boolean(record));
+  $("taskDetails").open = Boolean(record?.audience);
+  $("taskError").hidden = true;
+  clearBrief();
+  if ($("libraryDialog").open) $("libraryDialog").close();
+  goToStudio();
+}
+
+function canReplaceDraft() {
+  const storedDraft = drafts.find(draft => draft.id === openedDraft);
+  const context = getContext();
+  const hasChanges = $("draft").value !== (storedDraft?.text ?? "") ||
+    context.context !== (storedDraft?.context ?? "general") ||
+    context.audience !== (storedDraft?.audience ?? "") || context.goal !== (storedDraft?.goal ?? "");
+  return !hasChanges || confirm("Replace the current unsaved workspace?");
+}
+
+$("draft").oninput = () => {
+  lastDraft = null;
+  if (generation || $("includeDraft").checked) clearBrief();
+  $("undo").disabled = true;
+  cancelAnimationFrame(draftFrame);
+  draftFrame = requestAnimationFrame(renderDraft);
+};
+$("writingContext").onchange = () => { renderContext(); clearBrief(); };
+$("example").onclick = () => {
+  if (!canReplaceDraft()) return;
+  openedDraft = null;
+  $("draftHeading").textContent = "Your draft";
+  clearOriginal();
+  editDraft(workflows[$("writingContext").value].example,null,"Example loaded.");
+};
+$("dashOption").onchange = () => {
+  $("clean").textContent = $("dashOption").checked ? "Clean spaces and em dashes" : "Clean extra spaces";
+};
+$("clean").onclick = () => {
+  const before = $("draft").value;
+  const after = normalize(before,{dashes:$("dashOption").checked});
+  if (before === after) say("No cleanup changes to apply.");
+  else editDraft(after,before,"Cleanup applied. Undo is available.");
+};
+$("undo").onclick = () => { if (lastDraft !== null) editDraft(lastDraft,null,"Last edit undone."); };
+$("copy").onclick = () => copy($("draft").value);
+$("downloadDraft").onclick = () => downloadText($("draft").value,"unai-draft.txt");
+$("setBaseline").onclick = () => {
+  baseline = $("draft").value;
+  $("originalInput").value = baseline;
+  $("feedbackNote").value = "";
+  revealRevision();
+};
+$("clearBaseline").onclick = () => {
+  baseline = "";
+  $("originalInput").value = "";
+  $("feedbackNote").value = "";
+  $("compareError").textContent = "";
+  renderRevision();
+  $("originalInput").focus();
+};
+for (const id of ["originalInput","returnedDraft"]) {
+  $(id).oninput = () => {
+    $("compareError").textContent = "";
+    cancelAnimationFrame(revisionFrame);
+    revisionFrame = requestAnimationFrame(renderRevision);
+  };
+}
+$("pasteReturned").onclick = async () => {
+  const input = $("returnedDraft");
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text.trim()) {
+      $("compareError").textContent = "Your clipboard has no text.";
+    } else {
+      input.value = text.slice(0,input.maxLength);
+      renderRevision();
+      $("compareError").textContent = text.length > input.maxLength ?
+        "Compared the first 100,000 characters from your clipboard." : "";
+    }
+  } catch {
+    $("compareError").textContent = "Use your device’s paste command in the text field.";
+  }
+  input.focus();
+};
+$("useRevision").onclick = () => {
+  editDraft(revisionText(),$("draft").value,"Revised text added to your draft.");
+  revealDraft();
+  $("draft").focus();
+};
+$("revisionForm").onsubmit = event => {
+  event.preventDefault();
+  try {
+    const current = profile();
+    if (!current || demo) throw Error("Create a personal voice profile first.");
+    const scope = $("preferenceAll").checked ? "general" : returnContext ?? getContext().context;
+    const note = approvedPreference(revisionText(),scope,$("feedbackNote").value);
+    const saved = (current.memory ?? []).filter(item => item.context !== note.context || item.note !== note.note);
+    if (saved.length >= 24) throw Error("Remove a saved preference before adding another.");
+    replaceProfile({...current,memory:[...saved,note]});
+    clearBrief();
+    $("feedbackNote").value = "";
+    renderMemory();
+    say("Preference saved for future writing.");
+  } catch (error) { say(error.message); }
+};
+
+$("taskForm").onsubmit = async event => {
+  event.preventDefault();
+  if (generation) return;
+  const context = getContext();
+  const draft = $("includeDraft").checked ? $("draft").value : "";
+  if (!context.goal && !draft.trim()) {
+    $("taskError").textContent = "Describe your writing task, or add a draft and choose to include it.";
+    $("taskError").hidden = false;
+    $("goal").focus();
+    return;
+  }
+  $("taskError").hidden = true;
+  clearBrief();
+  const identity = profile();
+  if (localWorkspace && identity && !identity.demo) {
+    const request = new AbortController();
+    generation = request;
+    $("previewKit").disabled = true;
+    $("generationStatus").textContent = "Writing on this device…";
+    try {
+      const text = await generateLocally(localGenerationPrompt(identity, {...context,draft}), request.signal);
+      if (generation !== request) return;
+      generation = null;
+      if (draft.trim() && !$("originalInput").value) {
+        baseline = draft;
+        $("originalInput").value = draft;
+      }
+      returnContext = context.context;
+      editDraft(text, $("draft").value);
+      revealDraft();
+      $("draft").focus({preventScroll:true});
+      $("draftEditor").scrollIntoView({block:"start"});
+      $("generationStatus").textContent = "Draft generated on this device.";
+      return;
+    } catch (error) {
+      if (generation !== request) return;
+      $("generationStatus").textContent = error instanceof TypeError || error.name === "TimeoutError" ?
+        "Local generation is unavailable. Use the brief below." : error.message;
+    } finally {
+      if (!generation || generation === request) {
+        generation = null;
+        $("previewKit").disabled = false;
+      }
+    }
+  }
+  if (!$("originalInput").value && wordCount($("draft").value)) {
+    baseline = $("draft").value;
+    $("originalInput").value = baseline;
+  }
+  $("kitText").value = voiceKit(identity, {...context,draft});
+  returnContext = context.context;
+  $("kitStatus").textContent = "";
+  $("handoffLink").hidden = true;
+  $("kitResult").hidden = false;
+  $("kitTitle").focus({preventScroll:true});
+  $("kitResult").scrollIntoView({block:"start"});
+};
+async function copyBrief() {
+  try {
+    await navigator.clipboard.writeText($("kitText").value);
+    $("kitStatus").textContent = "Brief copied.";
+    return true;
+  } catch {
+    $("kitText").focus();
+    $("kitText").select();
+    $("kitStatus").textContent = "Brief selected. Use your device’s copy command.";
+    return false;
+  }
+}
+
+const aiSites = {
+  chatgpt:["ChatGPT","https://chatgpt.com/"],
+  claude:["Claude","https://claude.ai/"],
+  gemini:["Gemini","https://gemini.google.com/"]
+};
+$("copyKit").onclick = copyBrief;
+$("aiTool").onchange = () => { $("handoffLink").hidden = true; };
+$("copyAndOpen").onclick = async () => {
+  const [name,url] = aiSites[$("aiTool").value];
+  const copying = copyBrief();
+  const external = window.open("about:blank","_blank");
+  if (external) external.opener = null;
+  const copied = await copying;
+  if (copied && external && !external.closed) {
+    external.location.replace(url);
+    $("kitStatus").textContent = "Brief copied. Paste it into " + name + " when you’re ready.";
+    return;
+  }
+  if (external && !external.closed) external.close();
+  if (!copied) {
+    $("kitText").focus();
+    $("kitText").select();
+  }
+  const fallback = $("handoffLink");
+  fallback.href = url;
+  fallback.textContent = "Open " + name;
+  fallback.hidden = false;
+};
+$("downloadKit").onclick = () => downloadText($("kitText").value,"unai-voice-kit.txt");
+
+function saveLibrary(next) {
+  write(libraryKey, next);
+  drafts = next;
+  renderLibrary();
+}
+
+function renderLibrary() {
+  const list = $("libraryList");
+  const query = $("librarySearch").value.trim().toLocaleLowerCase();
+  const matches = drafts.filter(draft => (draft.title + "\n" + draft.text).toLocaleLowerCase().includes(query));
+  list.replaceChildren();
+  if (!matches.length) {
+    list.append(element("p", query ? "No saved drafts match your search." : "No local drafts yet.","muted empty"));
+    return;
+  }
+  for (const draft of matches) {
+    const row = element("article",undefined,"library-item");
+    const header = element("div",undefined,"heading-row");
+    const body = element("div");
+    body.append(element("h3",draft.title),element("p",workflows[draft.context ?? "general"].label + " · " + date.format(new Date(draft.updated)),"small muted"));
+    const actions = element("div",undefined,"actions");
+    actions.append(button("Open","quiet",() => { if (canReplaceDraft()) openDraft(draft); }),
+      button("Download","text-btn",() => downloadText(draft.text,"unai-draft.txt")),
+      button("Delete","text-btn",() => {
+        if (!confirm("Delete “" + draft.title + "” and its saved versions?")) return;
+        try {
+          saveLibrary(drafts.filter(item => item.id !== draft.id));
+          if (openedDraft === draft.id) {
+            openedDraft = null;
+            $("draftHeading").textContent = "Your draft";
+          }
+          say("Draft deleted.");
+        } catch (error) { say(error.message); }
+      }));
+    header.append(body,actions);
+    row.append(header,element("p",draft.text.slice(0,140) + (draft.text.length > 140 ? "…" : ""),"small excerpt"));
+    if (draft.versions?.length) {
+      const history = element("details");
+      history.append(element("summary","Saved versions (" + draft.versions.length + ")"));
+      for (const version of draft.versions) {
+        const item = element("div",undefined,"list-row");
+        item.append(element("span",date.format(new Date(version.updated)),"small muted"),
+          button("Compare with saved draft","quiet",() => {
+            if (!canReplaceDraft()) return;
+            openDraft(draft);
+            baseline = version.text;
+            $("originalInput").value = baseline;
+            $("returnedDraft").value = draft.text;
+            revealRevision();
+          }),
+          button("Download version","text-btn",() => downloadText(version.text,"unai-draft-version.txt")));
+        history.append(item);
+      }
+      row.append(history);
+    }
+    list.append(row);
+  }
+}
+
+function saveDraft(asNew) {
+  try {
+    const existing = asNew ? null : drafts.find(draft => draft.id === openedDraft);
+    if (!existing && drafts.length >= maxDrafts) throw Error("The local library holds 20 drafts. Delete one to save a new draft.");
+    const entry = saveDraftVersion(existing,{
+      ...getContext(), id:existing?.id ?? crypto.randomUUID(), title:$("draftTitle").value,
+      text:$("draft").value, updated:new Date().toISOString()
+    });
+    saveLibrary([entry,...drafts.filter(draft => draft.id !== entry.id)]);
+    openedDraft = entry.id;
+    $("draftHeading").textContent = entry.title;
+    $("saveDialog").close();
+    say("Draft saved on this browser.");
+  } catch (error) {
+    $("saveError").textContent = error.name === "QuotaExceededError" ?
+      "Browser storage is full. Download the draft or make room in the library." : error.message;
+    $("saveError").hidden = false;
+  }
+}
+
+$("saveDraft").onclick = () => {
+  const entry = drafts.find(draft => draft.id === openedDraft);
+  $("draftTitle").value = entry?.title ?? "";
+  $("saveCopy").hidden = !entry;
+  $("saveError").hidden = true;
+  $("saveDialog").showModal();
+};
+$("saveForm").onsubmit = event => { event.preventDefault(); saveDraft(false); };
+$("saveCopy").onclick = () => saveDraft(true);
+$("newDraft").onclick = () => { if (canReplaceDraft()) openDraft(null); };
+$("librarySearch").oninput = renderLibrary;
+for (const [close,dialog] of [
+  ["closeSave","saveDialog"],["closeCopy","copyDialog"],
+  ["closeProfile","profileDialog"],["closeShare","shareDialog"],["closeLibrary","libraryDialog"],
+  ["closeMenu","menuDialog"],["closePlans","plansDialog"]
+]) $(close).onclick = () => $(dialog).close();
+
+$("home").onclick = event => {
+  event.preventDefault();
+  if (profile() || $("goal").value || $("draft").value) goToStudio();
+  else startSamples();
+};
+$("openMenu").onclick = () => openDialog("menuDialog");
+$("openProfile").onclick = () => { $("profileStatus").textContent = ""; openDialog("profileDialog"); };
+$("openLibrary").onclick = () => openDialog("libraryDialog");
+$("menuProfile").onclick = () => openFromMenu("profileDialog");
+$("menuDrafts").onclick = () => openFromMenu("libraryDialog");
+$("openPlans").onclick = () => openFromMenu("plansDialog");
+$("menuWorkspace").onclick = () => { $("menuDialog").close(); goToStudio(); };
+$("backToStudio").onclick = goToStudio;
+$("createFromShare").onclick = startSamples;
+$("viewCard").onclick = () => { $("profileDialog").close(); openShare(); };
+$("rebuildVoice").onclick = () => { $("profileDialog").close(); startSamples(); };
+function openShare() {
+  $("shareStatus").textContent = "";
+  $("includeName").checked = false;
+  openDialog("shareDialog");
+  updateCard();
+}
+$("openShare").onclick = openShare;
+$("toggleDraft").onclick = () => {
+  revealDraft($("draftEditor").hidden);
+  if (!$("draftEditor").hidden) $("draft").focus();
+};
+$("includeDraft").onchange = () => {
+  if ($("includeDraft").checked) revealDraft();
+  $("taskError").hidden = true;
+  clearBrief();
+};
+$("goal").oninput = () => { $("taskError").hidden = true; clearBrief(); };
+$("audience").oninput = clearBrief;
+$("showRevision").onclick = () => revealRevision();
+$("fromBriefToRevision").onclick = () => revealRevision();
+
+$("reset").onclick = () => {
+  if (!confirm("Clear this browser’s voice profiles, saved drafts, current work, and saved membership?")) return;
+  let saveFailed = false;
+  try {
+    localStorage.removeItem(storeKey);
+    snapshots.set(storeKey,null);
+    localStorage.removeItem(libraryKey);
+    snapshots.set(libraryKey,null);
+    saveFailed = false;
+  } catch { saveFailed = true; }
+  profiles = [];
+  drafts = [];
+  selected = 0;
+  token = "";
+  membership = null;
+  demo = false;
+  cardFile = null;
+  for (const id of ["kitText","copyText","draftTitle","librarySearch","voiceNotes"]) $(id).value = "";
+  for (const id of ["sharePreview","patternList","memoryList","voiceSource","baselineText","revisedText","revisionStats","profileStatus"]) $(id).replaceChildren();
+  $("cardTheme").value = "orchid";
+  $("dashOption").checked = false;
+  $("dashOption").onchange();
+  resetSamples();
+  openDraft(null);
+  renderVoice();
+  renderLibrary();
+  $("menuDialog").close();
+  startSamples();
+  say(saveFailed ? "Current work cleared. Browser storage could not be accessed." : "Local studio data cleared.");
+};
+
+document.querySelector(".skip").onclick = event => { event.preventDefault(); $("main").focus(); };
+$("writingContext").replaceChildren(...Object.entries(workflows).map(([id, workflow]) => option(id,workflow.label)));
+for (const [id, field] of [["voiceTone","tone"],["voiceStructure","structure"]]) {
+  $(id).replaceChildren(...preferenceFields[field].map((label,index) => option(index ? label : "",label)));
+}
+resetSamples();
+renderContext();
+renderVoice();
+renderLibrary();
+launchWorkspace();
+window.addEventListener("hashchange",launchWorkspace);

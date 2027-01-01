@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import {once} from "node:events";
+import test from "node:test";
+import {makeProfile, parseProfile} from "../public/core.js";
+import {generationPath, localGenerationPrompt} from "../public/generation.js";
+import {approvedPreference} from "../public/revision.js";
+import {createLocalServer} from "../scripts/local.mjs";
+
+test("local generation uses restored voice patterns and scoped approved preferences", () => {
+  const sample = "I marked the first door. Can you check the hinge? We can meet on Friday. ".repeat(9);
+  const identity = {
+    ...parseProfile({
+      ...makeProfile("Private profile name", sample),
+      preferences:"Use plain language.",
+      memory:[
+        approvedPreference("Check the first door.", "email", "Put the date in the first sentence."),
+        approvedPreference("Check the first door.", "article", "Start with an example.")
+      ]
+    }),
+    settings:{tone:"Direct and concise", structure:"Short paragraphs"}
+  };
+  const task = {context:"general", goal:"Write an email about a site visit", audience:"Installer", draft:"Check the north door."};
+  const prompt = localGenerationPrompt(identity, task);
+  for (const phrase of ["Format: Email", "Reader: Installer", "Direct and concise", "Short paragraphs",
+    "Put the date in the first sentence.", "Typical sentence length", "Check the north door.", "Use plain language."]) {
+    assert.ok(prompt.includes(phrase), phrase);
+  }
+  assert.doesNotMatch(prompt, /Private profile name|I marked the first door|Start with an example/);
+  assert.throws(() => localGenerationPrompt({...identity,demo:true}, task), /personal voice/);
+  assert.throws(() => localGenerationPrompt(identity, {...task,draft:"x".repeat(4001)}), /4,000/);
+});
+
+test("loopback bridge checks browser origin and returns only valid model output", async t => {
+  const requests = [];
+  let result = {choices:[{message:{content:" A local draft. "},finish_reason:"stop"}]};
+  const server = createLocalServer(async (url, options) => {
+    requests.push({url, options});
+    return Response.json(result);
+  });
+  t.after(() => server.close());
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const submit = (body, from = origin) => fetch(origin + generationPath, {
+    method:"POST", headers:{Origin:from, "Content-Type":"application/json"}, body:JSON.stringify(body)
+  });
+  assert.equal((await submit({prompt:"private"}, "https://example.test")).status,403);
+  assert.equal((await submit({prompt:"x".repeat(32_001)})).status,413);
+  assert.equal((await submit({prompt:""})).status,400);
+  assert.equal(requests.length,0);
+  assert.deepEqual(await (await submit({prompt:"Write a short note."})).json(), {text:"A local draft."});
+  assert.equal(requests[0].url,"http://127.0.0.1:8081/v1/chat/completions");
+  assert.equal(requests[0].options.redirect,"error");
+  assert.match(JSON.parse(requests[0].options.body).messages[1].content,/short note/);
+  result = {choices:[{message:{content:"Partial"},finish_reason:"length"}]};
+  assert.equal((await submit({prompt:"Write a short note."})).status,422);
+  result = {choices:[]};
+  assert.equal((await submit({prompt:"Write a short note."})).status,503);
+  assert.equal((await fetch(origin + "/api/invoice")).status,404);
+});
