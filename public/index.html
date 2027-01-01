@@ -68,8 +68,12 @@
       </div>
       <form id="taskForm" class="composer">
         <div class="input-body">
-          <label for="goal">Writing task</label>
-          <textarea id="goal" class="main-input task-input" rows="3" maxlength="1000" spellcheck="false" autocomplete="off" placeholder="e.g. Write an email asking a client for feedback on a first draft."></textarea>
+          <div class="actions mode-switch" role="radiogroup" aria-label="What do you want to do?">
+            <label class="check"><input type="radio" name="mode" id="modeWrite" value="write" checked> Write something new</label>
+            <label class="check"><input type="radio" name="mode" id="modeImprove" value="improve"> Improve my text</label>
+          </div>
+          <label id="goalLabel" for="goal">What do you want to write?</label>
+          <textarea id="goal" class="main-input task-input" rows="3" maxlength="4000" spellcheck="false" autocomplete="off" placeholder="Describe what to write, or paste text to improve. e.g. Email a client asking for feedback on a first draft."></textarea>
         </div>
         <details id="taskDetails" class="inline-details"><summary>Task options</summary>
           <div class="details-body">
@@ -86,14 +90,18 @@
           </div>
         </details>
         <div class="composer-foot task-foot">
-          <p class="privacy"><span class="lock" aria-hidden="true"></span> Stays on this device.</p>
-          <button id="previewKit" class="primary" type="submit">Apply my voice <span aria-hidden="true">→</span></button>
+          <p class="privacy"><span class="lock" aria-hidden="true"></span> Stays on this device. Review drafts before sharing.</p>
+          <button id="previewKit" class="primary" type="submit">Prepare brief <span aria-hidden="true">→</span></button>
         </div>
         <p id="taskError" class="form-error" role="alert" hidden></p>
         <p id="generationStatus" role="status" class="generation-status small muted"></p>
+        <div id="learnPanel" class="small muted" hidden>
+          <p id="learnHint"></p>
+          <button id="learnFromText" class="text-btn" type="button" disabled>Save my style</button>
+        </div>
       </form>
       <section id="modelSetup" class="subpanel" aria-labelledby="modelSetupTitle" hidden>
-        <h2 id="modelSetupTitle">Set up local generation</h2>
+        <h2 id="modelSetupTitle">Optional: write on this device</h2>
         <p id="modelConsent" class="small muted">Download 1.15 GB from GitHub and Hugging Face to store the model and runtime on this Mac. Allow about 2 GB of free disk space. You can use voice briefs without downloading.</p>
         <progress id="modelProgress" class="model-progress" aria-label="Local model download" hidden></progress>
         <p id="modelStatus" class="small muted" role="status"></p>

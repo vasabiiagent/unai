@@ -16,6 +16,7 @@ const demoSamples = [
   "I keep a notebook beside my desk. Most days, I write one idea before I open my inbox. It helps me make a little room for thinking before the day gets crowded. I do not always have a finished answer, and that is fine. I prefer a useful question to a polished claim.",
   "Last week I changed the way I organize my notes. Instead of making more folders, I started writing a short summary at the end of each day. The difference was small, but I could find things faster. When I share what I learned, I try to give a concrete example. I want my writing to have that same quality. Simple, specific, and easy to return to."
 ];
+const plainProfile = {plain:true};
 const exampleProfile = {...makeProfile("Demo voice", demoSamples), demo:true};
 
 function element(tag, text, className) {
@@ -182,7 +183,7 @@ function launchWorkspace() {
   }
   const previous = location.hash.slice(1);
   leaveSharedLink();
-  showStage(previous === "samples" ? "samples" : previous === "studio" || profile() ? "studio" : "samples",false);
+  showStage(previous === "samples" ? "samples" : previous === "studio" || !previous || profile() ? "studio" : "studio",false);
   if (previous === "voice" && profile()) openShare();
   if (previous === "library") $("libraryDialog").showModal();
   if (previous === "pricing") $("plansDialog").showModal();
@@ -407,11 +408,11 @@ function renderVoice() {
   }
   $("voiceSignal").hidden = !value;
   $("goal").setAttribute("aria-describedby",value ? "kitProfile voiceSignalFact" : "kitProfile");
-  $("previewKit").firstChild.textContent = value && !value.demo ? "Apply my voice " : "Prepare brief ";
+  syncAction();
   const status = $("kitProfile");
   status.replaceChildren();
   if (!value) {
-    status.append("Add a task to prepare a brief, or ",button("find your writing voice","text-btn inline-button",startSamples),".");
+    status.append("Describe what to write, or paste text to improve. ",button("Make it sound like me","text-btn inline-button",startSamples));
   } else {
     status.append(value.demo ? "Using an example voice." :
       value.name === "My voice" ? "Your voice is ready to use." : "Using “" + value.name + "”");
@@ -420,10 +421,30 @@ function renderVoice() {
   refreshModel();
 }
 
+const improving = () => $("modeImprove").checked;
+
+function syncAction() {
+  const value = profile();
+  const ready = modelState === "cached";
+  const verb = improving() ? "Improve" : "Write";
+  $("previewKit").firstChild.textContent = ready ? verb + " " : improving() ? "Check my text " : "Prepare brief ";
+  $("goalLabel").textContent = improving() ? "Paste the text to improve" : "What do you want to write?";
+  $("goal").placeholder = improving() ? "Paste an email, post or draft. UNAI checks it and, with the optional model, rewrites it." :
+    "Describe what to write. e.g. Email a client asking for feedback on a first draft.";
+  updateLearn();
+}
+
+function updateLearn() {
+  const count = wordCount($("goal").value);
+  $("learnPanel").hidden = Boolean(profile()) || demo || !improving();
+  $("learnFromText").disabled = count < minimumSampleWords;
+  $("learnHint").textContent = "Optional: to sound like you, paste your own writing here (" + Math.min(count, minimumSampleWords) +
+    " / " + minimumSampleWords + " words), then save your style. UNAI stores measurements such as sentence length, not your text.";
+}
+
 async function refreshBrowserModel(download) {
   const button = $("downloadModel");
-  const real = profile() && !profile().demo;
-  if (!real || modelState === "downloading") return;
+  if (demo || modelState === "downloading") return;
   const supported = await browserSupport();
   let cached = supported && await browserModelCached();
   if (supported && download && !cached) {
@@ -449,6 +470,7 @@ async function refreshBrowserModel(download) {
   }
   modelState = !supported ? "unsupported" : cached ? "cached" : "missing";
   $("modelSetup").hidden = modelState !== "missing";
+  syncAction();
   $("modelConsent").hidden = false;
   $("modelConsent").textContent = "Download " + browserModel.size + " from Hugging Face once to store the model in this browser. Writing then runs on this device and your text is never uploaded. Allow about 2 GB of free space. You can use voice briefs without downloading.";
   button.textContent = "Download model";
@@ -463,7 +485,7 @@ async function refreshBrowserModel(download) {
 async function refreshModel(download = false) {
   clearTimeout(modelPoll);
   if (!localWorkspace) return refreshBrowserModel(download);
-  if (!localWorkspace || !profile() || profile().demo) {
+  if (!localWorkspace || demo) {
     $("modelSetup").hidden = true;
     return;
   }
@@ -477,9 +499,10 @@ async function refreshModel(download = false) {
       $("generationStatus").textContent = "Download verified. Apply my voice to write locally.";
     }
     modelState = info.state;
+    syncAction();
     const downloading = info.state === "downloading";
     const setup = ["missing","downloading","error"].includes(info.state);
-    $("modelSetup").hidden = !setup || !profile() || profile().demo;
+    $("modelSetup").hidden = !setup || demo;
     $("modelConsent").hidden = downloading;
     const progress = $("modelProgress");
     progress.hidden = !downloading;
@@ -503,6 +526,19 @@ async function refreshModel(download = false) {
 }
 
 $("downloadModel").onclick = () => refreshModel(true);
+$("goal").addEventListener("input", updateLearn);
+for (const id of ["modeWrite","modeImprove"]) $(id).addEventListener("change", syncAction);
+$("learnFromText").onclick = () => {
+  try {
+    const text = $("goal").value.trim();
+    saveProfiles([makeProfile("My voice", [text])], 0);
+    demo = false;
+    renderVoice();
+    $("generationStatus").textContent = "Style saved on this device (measurements only). Open My voice to review or delete it.";
+  } catch (error) {
+    $("generationStatus").textContent = error.message;
+  }
+};
 
 $("sampleForm").onsubmit = event => {
   event.preventDefault();
@@ -923,7 +959,7 @@ $("taskForm").onsubmit = async event => {
   event.preventDefault();
   if (generation) return;
   const context = getContext();
-  const draft = $("includeDraft").checked ? $("draft").value : "";
+  let draft = $("includeDraft").checked ? $("draft").value : "";
   if (!context.goal && !draft.trim()) {
     $("taskError").textContent = "Describe your writing task, or add a draft and choose to include it.";
     $("taskError").hidden = false;
@@ -932,13 +968,18 @@ $("taskForm").onsubmit = async event => {
   }
   $("taskError").hidden = true;
   clearBrief();
-  const identity = profile();
+  const identity = demo ? undefined : profile() ?? plainProfile;
+  if (improving()) {
+    draft = context.goal;
+    context.goal = "";
+  }
   if (localWorkspace && modelState === "unsupported" && identity && !identity.demo) {
     $("generationStatus").textContent = "Local generation requires an Apple silicon Mac with macOS 14+ and 8 GB of memory. Use the brief below.";
   } else if (!localWorkspace && identity && !identity.demo && modelState !== "cached") {
     $("generationStatus").textContent = modelState === "unsupported" ?
       "Browser generation needs WebGPU and about 2 GB of free memory. Use the brief below." :
       modelState === "downloading" ? "The model is still downloading. Your brief is ready below; draft with the model when the download finishes." :
+      improving() ? "Your text and its style notes are in the draft tools below, and the brief is ready. Download the optional model to rewrite on this device." :
       "Your brief is ready below. Download the optional on-device model to draft here.";
   } else if (identity && !identity.demo) {
     const request = new AbortController();
@@ -985,7 +1026,11 @@ $("taskForm").onsubmit = async event => {
     baseline = $("draft").value;
     $("originalInput").value = baseline;
   }
-  $("kitText").value = voiceKit(identity, {...context,draft});
+  if (improving() && draft.trim() && !$("draft").value.trim()) {
+    editDraft(draft, null);
+    revealDraft();
+  }
+  $("kitText").value = voiceKit(profile(), {...context,draft});
   returnContext = context.context;
   $("kitStatus").textContent = "";
   $("handoffLink").hidden = true;
