@@ -2,7 +2,7 @@ import {analyze, compare, makeProfile, maxSamples, metrics, minimumSampleWords, 
 import {approvedPreference, compareReturned, maxDrafts, parseDraftRecord, saveDraftVersion} from "./revision.js";
 import {cardLink, drawCard, readCardLink, voiceCard} from "./card.js";
 import {parsePreferences, preferenceFields, taskContext, voiceKit, workflows} from "./workflows.js";
-import {generateLocally, localGenerationPrompt, modelPath} from "./generation.js";
+import {generateLocally, localGenerationPrompt, missingFacts, modelPath} from "./generation.js";
 import {verifyLicense} from "./license.js";
 import {config} from "./config.js";
 
@@ -911,7 +911,10 @@ $("taskForm").onsubmit = async event => {
       revealDraft();
       $("draft").focus({preventScroll:true});
       $("draftEditor").scrollIntoView({block:"start"});
-      $("generationStatus").textContent = "Draft generated on this device. Review it before sharing.";
+      const lost = missingFacts(draft + " " + context.goal, text);
+      $("generationStatus").textContent = lost.length ?
+        "Draft generated on this device. Check these details before sharing: " + lost.slice(0,5).join(", ") + "." :
+        "Draft generated on this device. Review it before sharing.";
       return;
     } catch (error) {
       if (generation !== request) return;

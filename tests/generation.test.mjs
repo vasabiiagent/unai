@@ -85,3 +85,9 @@ test("unsupported hardware cannot download or start a model", async () => {
   assert.equal(model.begin(),false);
   await assert.rejects(model.connection(),/Apple silicon/);
 });
+
+test("missingFacts reports dropped numbers, dates and emails", async () => {
+  const {missingFacts} = await import("../public/generation.js");
+  assert.deepEqual(missingFacts("Pay $2,350 by 10:30 and email a@b.com.", "Pay $2,350 soon, email a@b.com."), ["10:30"]);
+  assert.deepEqual(missingFacts("Order 88213 ships Jan 4.", "Order 88213 ships Jan 4."), []);
+});

@@ -47,3 +47,11 @@ export async function generateLocally(prompt, signal) {
   }
   return result.text.trim();
 }
+
+const factPattern = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|[$€£]?\d[\d,.:]*\w*/g;
+
+export function missingFacts(source, text) {
+  const found = new Set(text.match(factPattern)?.map(fact => fact.replace(/[.,:]+$/, "")));
+  return [...new Set(source.match(factPattern)?.map(fact => fact.replace(/[.,:]+$/, "")))]
+    .filter(fact => !found.has(fact));
+}
